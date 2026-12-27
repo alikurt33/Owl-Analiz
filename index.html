@@ -1,0 +1,859 @@
+<!DOCTYPE html>
+<html lang="tr" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Owl Analiz (@OwlAnaliz) — Günün Tek Maçları & Skor Tahminleri</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.47.10/dist/umd/supabase.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');
+    :root { color-scheme: dark; }
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background-color: #09090b;
+      color: #f4f4f5;
+      overflow-x: hidden;
+    }
+    .card-surface {
+      background: linear-gradient(180deg, rgba(24, 24, 27, 0.96) 0%, rgba(15, 15, 18, 0.98) 100%);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+    .card-surface:hover {
+      border-color: rgba(245, 158, 11, 0.38);
+      transform: translateY(-2px);
+      box-shadow: 0 14px 32px -12px rgba(0, 0, 0, 0.65);
+    }
+    .card-manual {
+      border-color: rgba(245, 158, 11, 0.45);
+      box-shadow: 0 0 24px -10px rgba(245, 158, 11, 0.25);
+    }
+    .vote-bar { transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1); }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .toast-in { animation: toastIn 0.22s cubic-bezier(0.16, 1, 0.3, 1); }
+    @keyframes toastIn { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Üst Menü -->
+  <header class="sticky top-0 z-40 bg-zinc-950/90 backdrop-blur-md border-b border-zinc-800/80">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+      <button type="button" id="brand-home" class="flex items-center gap-2.5 shrink-0 focus:outline-none">
+        <img src="assets/avatar.jpg" alt="Owl Analiz" class="w-9 h-9 rounded-full object-cover ring-2 ring-amber-500/60" />
+        <div class="text-left leading-tight">
+          <div class="flex items-center gap-1">
+            <span class="text-base sm:text-lg font-extrabold tracking-tight text-white">Owl <span class="text-amber-400">Analiz</span></span>
+            <span class="inline-flex items-center justify-center w-4 h-4 rounded-full bg-sky-500 text-white">
+              <i data-lucide="check" class="w-2.5 h-2.5 stroke-[3]"></i>
+            </span>
+          </div>
+          <span class="hidden sm:block text-[11px] font-medium text-zinc-400">@OwlAnaliz • Günün Tek Maçları</span>
+        </div>
+      </button>
+
+      <nav class="hidden md:flex items-center gap-1 bg-zinc-900 p-1 rounded-xl border border-zinc-800">
+        <button type="button" data-tab="matches" class="nav-tab px-3.5 py-1.5 rounded-lg text-sm font-semibold transition flex items-center gap-1.5">
+          <i data-lucide="flame" class="w-4 h-4"></i><span>Maçlar</span>
+        </button>
+        <button type="button" data-tab="tracker" class="nav-tab px-3.5 py-1.5 rounded-lg text-sm font-semibold transition flex items-center gap-1.5">
+          <i data-lucide="bar-chart-3" class="w-4 h-4"></i><span>Şeffaf Takip</span>
+        </button>
+        <button type="button" data-tab="comments" class="nav-tab px-3.5 py-1.5 rounded-lg text-sm font-semibold transition flex items-center gap-1.5">
+          <i data-lucide="message-square-text" class="w-4 h-4"></i><span>Yorumlar</span>
+        </button>
+      </nav>
+
+      <div class="flex items-center gap-2 shrink-0">
+        <button type="button" id="btn-auth-toggle" class="px-3 py-1.5 rounded-xl text-xs sm:text-sm font-bold border transition flex items-center gap-1.5 bg-zinc-900 border-zinc-700 text-zinc-300 hover:border-amber-500/60">
+          <i data-lucide="shield" class="w-4 h-4"></i>
+          <span id="auth-btn-label">Editör Girişi</span>
+        </button>
+        <button type="button" id="btn-open-add" class="hidden bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-zinc-950 font-extrabold px-3 py-1.5 rounded-xl text-xs sm:text-sm transition flex items-center gap-1">
+          <i data-lucide="plus" class="w-4 h-4"></i>
+          <span class="hidden sm:inline">Maç Ekle</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="md:hidden border-t border-zinc-800/80 bg-zinc-950 px-2 py-1.5 flex items-center gap-1">
+      <button type="button" data-tab="matches" class="nav-tab-mobile flex-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition">Maçlar</button>
+      <button type="button" data-tab="tracker" class="nav-tab-mobile flex-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition">Şeffaf Takip</button>
+      <button type="button" data-tab="comments" class="nav-tab-mobile flex-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition">Yorumlar</button>
+    </div>
+  </header>
+
+  <!-- Hero -->
+  <section class="relative overflow-hidden bg-zinc-950 border-b border-zinc-800/80">
+    <img src="assets/banner.jpg" alt="Owl Analiz Banner" class="absolute inset-0 w-full h-full object-cover opacity-50" />
+    <div class="absolute inset-0 bg-gradient-to-r from-zinc-950 via-zinc-950/85 to-orange-950/55"></div>
+    <div class="relative max-w-7xl mx-auto px-4 sm:px-6 py-7 sm:py-9 flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+      <div class="max-w-2xl">
+        <div class="flex flex-wrap items-center gap-2 mb-3">
+          <span id="mode-badge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/40 text-amber-300 text-[11px] font-bold uppercase tracking-wider">
+            <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+            <span id="mode-badge-text">MBS 1 • Tek Maç Odaklı</span>
+          </span>
+          <span class="px-2.5 py-1 rounded-full bg-zinc-900/80 border border-zinc-700 text-zinc-300 text-[11px] font-semibold">Teşvik içermez • +18</span>
+        </div>
+        <h1 class="text-2xl sm:text-4xl font-black tracking-tight text-white leading-tight">
+          Gece Gibi <span class="text-transparent bg-clip-text bg-gradient-to-r from-amber-400 to-orange-500">Keskin Analizler</span>
+        </h1>
+        <p class="mt-2 text-sm sm:text-base text-zinc-300 leading-relaxed">
+          Büyük liglerden günlük otomatik tahminler ve <strong>@OwlAnaliz</strong> özel normal & skor düzeltmeleri. Sonuçları şeffaf biçimde takip et.
+        </p>
+      </div>
+
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 shrink-0">
+        <div class="bg-zinc-900/85 border border-zinc-800 rounded-2xl px-3.5 py-3 min-w-[100px]">
+          <p class="text-[11px] text-zinc-400 font-medium">Aktif Maç</p>
+          <p class="text-xl font-black text-white mt-0.5" id="stat-total">0</p>
+        </div>
+        <div class="bg-zinc-900/85 border border-zinc-800 rounded-2xl px-3.5 py-3 min-w-[100px]">
+          <p class="text-[11px] text-zinc-400 font-medium">MBS 1</p>
+          <p class="text-xl font-black text-orange-400 mt-0.5" id="stat-mbs1">0</p>
+        </div>
+        <div class="bg-zinc-900/85 border border-zinc-800 rounded-2xl px-3.5 py-3 min-w-[100px]">
+          <p class="text-[11px] text-zinc-400 font-medium">Owl Özel</p>
+          <p class="text-xl font-black text-amber-400 mt-0.5" id="stat-manual">0</p>
+        </div>
+        <div class="bg-zinc-900/85 border border-zinc-800 rounded-2xl px-3.5 py-3 min-w-[100px]">
+          <p class="text-[11px] text-zinc-400 font-medium">Başarı</p>
+          <p class="text-xl font-black text-emerald-400 mt-0.5" id="stat-rate">—</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Ana İçerik -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8">
+    <!-- Maçlar Sekmesi -->
+    <section id="view-matches" class="space-y-5">
+      <div class="bg-zinc-900/80 border border-zinc-800 rounded-2xl p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          <button type="button" data-filter="mbs1" class="flt-btn shrink-0 px-3 py-1.5 rounded-xl text-xs font-bold border transition">Sadece Tek Maç (MBS 1)</button>
+          <button type="button" data-filter="all" class="flt-btn shrink-0 px-3 py-1.5 rounded-xl text-xs font-bold border transition">Tüm Büyük Ligler</button>
+          <button type="button" data-filter="manual" class="flt-btn shrink-0 px-3 py-1.5 rounded-xl text-xs font-bold border transition">Owl Analiz Özel</button>
+          <button type="button" data-filter="won" class="flt-btn shrink-0 px-3 py-1.5 rounded-xl text-xs font-bold border transition">Tuttu</button>
+        </div>
+        <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+          <input type="text" id="search-input" placeholder="Takım veya lig ara..." class="px-3 py-1.5 text-sm rounded-xl bg-zinc-950 border border-zinc-800 text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-amber-500/60 sm:w-52" />
+          <button type="button" id="btn-copy-daily-x" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-zinc-800 hover:bg-zinc-700 text-amber-400 border border-zinc-700 transition flex items-center justify-center gap-1.5">
+            <i data-lucide="share-2" class="w-3.5 h-3.5"></i><span>Günün X Özeti</span>
+          </button>
+        </div>
+      </div>
+
+      <div id="matches-grid" class="grid grid-cols-1 lg:grid-cols-2 gap-5"></div>
+      <div id="matches-empty" class="hidden bg-zinc-900/60 border border-zinc-800 rounded-2xl p-10 text-center text-sm text-zinc-400">
+        Bu filtrede maç bulunamadı.
+      </div>
+    </section>
+
+    <!-- Şeffaf Takip -->
+    <section id="view-tracker" class="hidden space-y-6">
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div class="bg-zinc-900/80 border border-zinc-800 rounded-2xl p-5">
+          <h3 class="text-sm font-extrabold text-white mb-1">Sonuç Dağılımı</h3>
+          <p class="text-xs text-zinc-400 mb-4">Normal tahminlerin şeffaf başarı grafiği</p>
+          <div class="relative h-60"><canvas id="results-chart"></canvas></div>
+        </div>
+        <div class="lg:col-span-2 bg-zinc-900/80 border border-zinc-800 rounded-2xl p-5 overflow-hidden">
+          <h2 class="text-lg font-extrabold text-white mb-4">Performans Defteri</h2>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-xs sm:text-sm">
+              <thead>
+                <tr class="border-b border-zinc-800 text-[11px] font-bold uppercase text-zinc-500">
+                  <th class="py-2.5 px-2">Maç</th>
+                  <th class="py-2.5 px-2">Tür</th>
+                  <th class="py-2.5 px-2">Tahmin</th>
+                  <th class="py-2.5 px-2">Skor</th>
+                  <th class="py-2.5 px-2 text-center">Sonuç</th>
+                  <th class="py-2.5 px-2 text-right">Durum</th>
+                </tr>
+              </thead>
+              <tbody id="tracker-tbody" class="divide-y divide-zinc-800/70"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Yorum Akışı -->
+    <section id="view-comments" class="hidden space-y-3">
+      <div class="bg-zinc-900/80 border border-zinc-800 rounded-2xl px-4 py-3.5">
+        <h2 class="text-lg font-extrabold text-white">Topluluk Yorum Akışı</h2>
+        <p class="text-xs text-zinc-400">Takipçilerin maçlar hakkındaki son değerlendirmeleri</p>
+      </div>
+      <div id="all-comments-list" class="space-y-3"></div>
+    </section>
+  </main>
+
+  <footer class="bg-zinc-950 border-t border-zinc-800/80 mt-8">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-5 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-zinc-500">
+      <p><strong class="text-zinc-200">Owl Analiz</strong> (@OwlAnaliz) • Gece gibi keskin analizler.</p>
+      <p>Veriye dayalı, tarafsız spor yorumları. Teşvik içermez. +18</p>
+    </div>
+  </footer>
+
+  <!-- Editör Giriş Modalı -->
+  <div id="login-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+    <div class="bg-zinc-900 border border-zinc-700 rounded-3xl w-full max-w-sm overflow-hidden shadow-2xl">
+      <div class="px-5 py-4 bg-zinc-950 border-b border-zinc-800 flex items-center justify-between">
+        <h3 class="text-base font-extrabold text-white">Editör Girişi (@OwlAnaliz)</h3>
+        <button type="button" data-close="login-modal" class="w-8 h-8 rounded-full bg-zinc-800 text-zinc-300 flex items-center justify-center"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <form id="login-form" class="p-5 space-y-3.5">
+        <p id="login-hint" class="text-xs text-zinc-400">Supabase Auth e-posta ve şifrenle giriş yap.</p>
+        <input type="email" id="login-email" required placeholder="E-posta" class="w-full px-3 py-2 text-sm rounded-xl bg-zinc-950 border border-zinc-700 text-white focus:border-amber-500 focus:outline-none" />
+        <input type="password" id="login-password" required placeholder="Şifre" class="w-full px-3 py-2 text-sm rounded-xl bg-zinc-950 border border-zinc-700 text-white focus:border-amber-500 focus:outline-none" />
+        <button type="submit" class="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-extrabold text-sm transition">Giriş Yap</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Düzenleme Modalı -->
+  <div id="edit-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+    <div class="bg-zinc-900 border border-amber-500/40 rounded-3xl w-full max-w-lg overflow-hidden shadow-2xl">
+      <div class="px-5 py-4 bg-zinc-950 border-b border-zinc-800 flex items-center justify-between">
+        <div>
+          <span class="text-[11px] font-bold text-amber-400 uppercase">@OwlAnaliz Düzenleme</span>
+          <h3 id="em-title" class="text-base font-extrabold text-white"></h3>
+        </div>
+        <button type="button" data-close="edit-modal" class="w-8 h-8 rounded-full bg-zinc-800 text-zinc-300 flex items-center justify-center"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <form id="edit-form" class="p-5 space-y-3.5">
+        <input type="hidden" id="em-id" />
+        <label class="flex items-center gap-2 text-xs font-bold text-orange-300 bg-orange-500/10 border border-orange-500/30 rounded-xl px-3 py-2 cursor-pointer">
+          <input type="checkbox" id="em-mbs1" class="accent-orange-500 w-4 h-4" />
+          <span>iddaa.com Günün Tek Maçı (MBS 1) olarak işaretle</span>
+        </label>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-bold text-zinc-300 mb-1">Normal Tahmin</label>
+            <input type="text" id="em-normal" required class="w-full px-3 py-2 text-sm rounded-xl bg-zinc-950 border border-zinc-700 text-white" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-zinc-300 mb-1">Güven (%)</label>
+            <input type="number" id="em-conf" min="30" max="99" required class="w-full px-3 py-2 text-sm rounded-xl bg-zinc-950 border border-zinc-700 text-white" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-bold text-zinc-300 mb-1">Ev Skor</label>
+            <input type="number" id="em-sh" min="0" max="15" required class="w-full px-3 py-2 text-sm text-center font-bold rounded-xl bg-zinc-950 border border-zinc-700 text-white" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-zinc-300 mb-1">Dep Skor</label>
+            <input type="number" id="em-sa" min="0" max="15" required class="w-full px-3 py-2 text-sm text-center font-bold rounded-xl bg-zinc-950 border border-zinc-700 text-white" />
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-zinc-300 mb-1">Analiz Notu</label>
+          <textarea id="em-note" rows="2" class="w-full px-3 py-2 text-sm rounded-xl bg-zinc-950 border border-zinc-700 text-white"></textarea>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-bold text-zinc-300 mb-1">Durum</label>
+            <select id="em-status" class="w-full px-3 py-2 text-sm rounded-xl bg-zinc-950 border border-zinc-700 text-white">
+              <option value="pending">Bekliyor</option>
+              <option value="won">Tuttu</option>
+              <option value="lost">Yattı</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-zinc-300 mb-1">Gerçek Skor</label>
+            <input type="text" id="em-actual" placeholder="2 - 1" class="w-full px-3 py-2 text-sm rounded-xl bg-zinc-950 border border-zinc-700 text-white" />
+          </div>
+        </div>
+        <div class="flex justify-between items-center pt-2 border-t border-zinc-800">
+          <button type="button" id="btn-revert-auto" class="text-xs font-semibold text-sky-400 hover:underline">Otomatik Tahmine Dön</button>
+          <button type="submit" class="px-5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-extrabold text-xs">Kaydet</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Maç Ekleme Modalı -->
+  <div id="add-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+    <div class="bg-zinc-900 border border-zinc-700 rounded-3xl w-full max-w-md overflow-hidden shadow-2xl">
+      <div class="px-5 py-4 bg-zinc-950 border-b border-zinc-800 flex items-center justify-between">
+        <h3 class="text-base font-extrabold text-white">Yeni Maç Ekle</h3>
+        <button type="button" data-close="add-modal" class="w-8 h-8 rounded-full bg-zinc-800 text-zinc-300 flex items-center justify-center"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <form id="add-form" class="p-5 space-y-3">
+        <input type="text" id="am-league" required value="Süper Lig" placeholder="Lig" class="w-full px-3 py-2 text-sm rounded-xl bg-zinc-950 border border-zinc-700 text-white" />
+        <div class="grid grid-cols-2 gap-3">
+          <input type="text" id="am-home" required placeholder="Ev Sahibi" class="w-full px-3 py-2 text-sm rounded-xl bg-zinc-950 border border-zinc-700 text-white" />
+          <input type="text" id="am-away" required placeholder="Deplasman" class="w-full px-3 py-2 text-sm rounded-xl bg-zinc-950 border border-zinc-700 text-white" />
+        </div>
+        <label class="flex items-center gap-2 text-xs font-bold text-orange-300 cursor-pointer">
+          <input type="checkbox" id="am-mbs1" checked class="accent-orange-500 w-4 h-4" />
+          <span>MBS 1 (Tek Maç) olarak işaretle</span>
+        </label>
+        <button type="submit" class="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-extrabold text-sm">Ekle & Otomatik Tahmin Üret</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Yorum Modalı -->
+  <div id="comments-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+    <div class="bg-zinc-900 border border-zinc-700 rounded-3xl w-full max-w-lg max-h-[85vh] flex flex-col overflow-hidden shadow-2xl">
+      <div class="px-5 py-4 bg-zinc-950 border-b border-zinc-800 flex items-center justify-between">
+        <h3 id="cm-title" class="text-base font-extrabold text-white"></h3>
+        <button type="button" data-close="comments-modal" class="w-8 h-8 rounded-full bg-zinc-800 text-zinc-300 flex items-center justify-center"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div id="cm-list" class="flex-1 overflow-y-auto p-4 space-y-2.5 bg-zinc-950/50"></div>
+      <form id="cm-form" class="p-4 border-t border-zinc-800 flex gap-2">
+        <input type="text" id="cm-author" maxlength="24" value="Takipçi" class="w-24 px-2.5 py-2 text-xs rounded-xl bg-zinc-950 border border-zinc-700 text-white" />
+        <input type="text" id="cm-body" maxlength="280" required placeholder="Yorumun..." class="flex-1 px-3 py-2 text-sm rounded-xl bg-zinc-950 border border-zinc-700 text-white" />
+        <button type="submit" class="px-4 py-2 rounded-xl bg-amber-500 text-zinc-950 font-bold text-xs">Gönder</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- X Paylaşım Modalı -->
+  <div id="share-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+    <div class="bg-zinc-900 border border-zinc-700 rounded-3xl w-full max-w-md overflow-hidden shadow-2xl">
+      <div class="px-5 py-4 bg-zinc-950 border-b border-zinc-800 flex items-center justify-between">
+        <h3 class="text-sm font-extrabold text-white">X (@OwlAnaliz) Paylaşım Metni</h3>
+        <button type="button" data-close="share-modal" class="w-8 h-8 rounded-full bg-zinc-800 text-zinc-300 flex items-center justify-center"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div class="p-5 space-y-3">
+        <textarea id="share-text" rows="7" readonly class="w-full p-3 text-sm rounded-xl bg-zinc-950 border border-zinc-700 text-zinc-100"></textarea>
+        <button type="button" id="btn-copy-share" class="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-extrabold text-sm">Metni Kopyala</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast-box" class="fixed bottom-4 right-4 z-[60] flex flex-col gap-2 pointer-events-none"></div>
+
+  <script>
+    // ========================================================
+    // 1. SUPABASE AYARLARINI BURAYA GİRİN (KURULUM_REHBERI.md)
+    // ========================================================
+    const OWL_CONFIG = {
+      SUPABASE_URL: 'https://bhlgmxnnmrniljmunqgw.supabase.co',
+      SUPABASE_ANON_KEY: 'sb_publishable_4QRJqSTK7mVEXBrMxWxubQ_-EgYr2iA'
+    };
+
+    const isSupabaseConfigured =
+      OWL_CONFIG.SUPABASE_URL.startsWith('https://') &&
+      !OWL_CONFIG.SUPABASE_ANON_KEY.includes('BURAYA_');
+
+    const sb = (isSupabaseConfigured && window.supabase)
+      ? window.supabase.createClient(OWL_CONFIG.SUPABASE_URL, OWL_CONFIG.SUPABASE_ANON_KEY)
+      : null;
+
+    const DEMO_MATCHES = [
+      {
+        id: 'demo-1', league: 'Süper Lig', home_team: 'Galatasaray', away_team: 'Fenerbahçe',
+        home_code: 'GS', away_code: 'FB', match_time: new Date().toISOString(), is_mbs1: true,
+        auto_normal: 'KG Var', auto_score_home: 2, auto_score_away: 1, auto_confidence: 69,
+        auto_note: 'İki takımın hücum etkinliği yüksek.', is_manual: true,
+        manual_normal: 'KG Var & 2.5 Üst', manual_score_home: 2, manual_score_away: 2, manual_confidence: 74,
+        manual_note: 'Derbide erken gol kilidi açar, karşılıklı gollü beraberlik bekliyorum.',
+        status: 'pending', actual_score: '', votes_home: 142, votes_draw: 86, votes_away: 129,
+        comments: [{ id: 'dc1', author: 'Mert', body: 'KG Var çok mantıklı duruyor.', likes: 12, created_at: new Date().toISOString() }]
+      },
+      {
+        id: 'demo-2', league: 'Premier Lig', home_team: 'Arsenal', away_team: 'Liverpool',
+        home_code: 'ARS', away_code: 'LIV', match_time: new Date().toISOString(), is_mbs1: true,
+        auto_normal: '2.5 Üst', auto_score_home: 2, auto_score_away: 1, auto_confidence: 65,
+        auto_note: 'Yüksek tempo ve karşılıklı geçişler bekleniyor.', is_manual: false,
+        status: 'pending', actual_score: '', votes_home: 98, votes_draw: 54, votes_away: 112,
+        comments: []
+      },
+      {
+        id: 'demo-3', league: 'La Liga', home_team: 'Real Madrid', away_team: 'Atletico Madrid',
+        home_code: 'RMA', away_code: 'ATM', match_time: new Date(Date.now() - 86400000).toISOString(), is_mbs1: true,
+        auto_normal: 'MS 1', auto_score_home: 2, auto_score_away: 0, auto_confidence: 72,
+        auto_note: 'Bernabéu saha avantajı belirgin.', is_manual: true,
+        manual_normal: 'MS 1', manual_score_home: 2, manual_score_away: 1, manual_confidence: 71,
+        manual_note: 'Tek farklı ev sahibi galibiyeti öne çıkıyor.',
+        status: 'won', actual_score: '2 - 1', votes_home: 185, votes_draw: 42, votes_away: 61,
+        comments: []
+      }
+    ];
+
+    let state = {
+      tab: 'matches',
+      filter: 'mbs1',
+      search: '',
+      isAdmin: false,
+      userEmail: null,
+      matches: [],
+      userVotes: {},
+      likedComments: {}
+    };
+
+    try {
+      state.userVotes = JSON.parse(localStorage.getItem('owl_votes') || '{}');
+      state.likedComments = JSON.parse(localStorage.getItem('owl_likes') || '{}');
+    } catch {}
+
+    let activeCommentMatchId = null;
+    let resultsChart = null;
+
+    function esc(s) {
+      return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function toast(msg, type = 'success') {
+      const box = document.getElementById('toast-box');
+      const el = document.createElement('div');
+      const cls = type === 'error' ? 'bg-rose-600 text-white' : type === 'info' ? 'bg-zinc-800 text-zinc-100 border border-zinc-700' : 'bg-amber-500 text-zinc-950';
+      el.className = `toast-in pointer-events-auto px-4 py-2.5 rounded-xl shadow-xl text-xs font-bold ${cls}`;
+      el.textContent = msg;
+      box.appendChild(el);
+      setTimeout(() => el.remove(), 2600);
+    }
+
+    function formatTime(iso) {
+      try {
+        return new Date(iso).toLocaleString('tr-TR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+      } catch {
+        return '';
+      }
+    }
+
+    function getPick(m) {
+      if (m.is_manual && m.manual_normal) {
+        return {
+          normal: m.manual_normal,
+          sh: m.manual_score_home ?? 0,
+          sa: m.manual_score_away ?? 0,
+          conf: m.manual_confidence ?? 70,
+          note: m.manual_note || ''
+        };
+      }
+      return {
+        normal: m.auto_normal,
+        sh: m.auto_score_home ?? 1,
+        sa: m.auto_score_away ?? 1,
+        conf: m.auto_confidence ?? 62,
+        note: m.auto_note || ''
+      };
+    }
+
+    function statusBadge(st) {
+      if (st === 'won') return `<span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">TUTTU ✓</span>`;
+      if (st === 'lost') return `<span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-500/20 text-rose-400 border border-rose-500/30">YATTI ✕</span>`;
+      return `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-zinc-800 text-zinc-300 border border-zinc-700">Bekliyor</span>`;
+    }
+
+    async function loadData() {
+      if (!sb) {
+        document.getElementById('mode-badge-text').textContent = 'Demo Modu (Supabase Bağlı Değil)';
+        state.matches = DEMO_MATCHES;
+        renderAll();
+        return;
+      }
+
+      document.getElementById('mode-badge-text').textContent = 'Canlı • MBS 1 & Büyük Ligler';
+      const { data: sessionData } = await sb.auth.getSession();
+      state.isAdmin = !!sessionData?.session?.user;
+      state.userEmail = sessionData?.session?.user?.email || null;
+
+      const { data: matches, error } = await sb
+        .from('matches')
+        .select('*, comments(*)')
+        .order('match_time', { ascending: false });
+
+      if (error) {
+        toast('Maçlar yüklenirken hata: ' + error.message, 'error');
+        return;
+      }
+      state.matches = (matches || []).map(m => ({ ...m, comments: (m.comments || []).sort((a, b) => new Date(b.created_at) - new Date(a.created_at)) }));
+      renderAll();
+    }
+
+    function renderAll() {
+      const mbsCount = state.matches.filter(m => m.is_mbs1).length;
+      const manualCount = state.matches.filter(m => m.is_manual).length;
+      const settled = state.matches.filter(m => m.status === 'won' || m.status === 'lost');
+      const won = settled.filter(m => m.status === 'won').length;
+
+      document.getElementById('stat-total').textContent = state.matches.length;
+      document.getElementById('stat-mbs1').textContent = mbsCount;
+      document.getElementById('stat-manual').textContent = manualCount;
+      document.getElementById('stat-rate').textContent = settled.length ? `%${Math.round((won / settled.length) * 100)}` : '—';
+
+      document.getElementById('auth-btn-label').textContent = state.isAdmin ? 'Editör Çıkış' : 'Editör Girişi';
+      document.getElementById('btn-open-add').classList.toggle('hidden', !state.isAdmin);
+
+      document.querySelectorAll('.nav-tab').forEach(b => {
+        const a = b.dataset.tab === state.tab;
+        b.className = `nav-tab px-3.5 py-1.5 rounded-lg text-sm font-semibold transition flex items-center gap-1.5 ${a ? 'bg-amber-500 text-zinc-950 font-bold' : 'text-zinc-400 hover:text-white'}`;
+      });
+      document.querySelectorAll('.nav-tab-mobile').forEach(b => {
+        const a = b.dataset.tab === state.tab;
+        b.className = `nav-tab-mobile flex-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition ${a ? 'bg-amber-500 text-zinc-950 font-bold' : 'text-zinc-400'}`;
+      });
+      document.querySelectorAll('.flt-btn').forEach(b => {
+        const a = b.dataset.filter === state.filter;
+        b.className = `flt-btn shrink-0 px-3 py-1.5 rounded-xl text-xs font-bold border transition ${a ? 'bg-amber-500 text-zinc-950 border-amber-500' : 'bg-zinc-950 text-zinc-400 border-zinc-800 hover:text-white'}`;
+      });
+
+      ['matches', 'tracker', 'comments'].forEach(t => document.getElementById(`view-${t}`).classList.toggle('hidden', state.tab !== t));
+
+      renderMatches();
+      if (state.tab === 'tracker') renderTracker();
+      if (state.tab === 'comments') renderCommentsFeed();
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function renderMatches() {
+      const grid = document.getElementById('matches-grid');
+      const empty = document.getElementById('matches-empty');
+      const q = state.search.trim().toLowerCase();
+
+      const list = state.matches.filter(m => {
+        if (state.filter === 'mbs1' && !m.is_mbs1) return false;
+        if (state.filter === 'manual' && !m.is_manual) return false;
+        if (state.filter === 'won' && m.status !== 'won') return false;
+        if (q && !`${m.home_team} ${m.away_team} ${m.league}`.toLowerCase().includes(q)) return false;
+        return true;
+      });
+
+      if (!list.length) {
+        grid.innerHTML = '';
+        empty.classList.remove('hidden');
+        return;
+      }
+      empty.classList.add('hidden');
+
+      grid.innerHTML = list.map(m => {
+        const p = getPick(m);
+        const tot = (m.votes_home || 0) + (m.votes_draw || 0) + (m.votes_away || 0);
+        const pH = tot ? Math.round((m.votes_home / tot) * 100) : 0;
+        const pD = tot ? Math.round((m.votes_draw / tot) * 100) : 0;
+        const pA = tot ? Math.max(0, 100 - pH - pD) : 0;
+        const uv = state.userVotes[m.id];
+
+        return `
+          <article class="card-surface ${m.is_manual ? 'card-manual' : ''} rounded-3xl p-5 flex flex-col gap-4">
+            <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div class="flex items-center gap-2">
+                ${m.is_mbs1 ? `<span class="px-2 py-0.5 rounded-md bg-orange-600 text-white font-black text-[10px]">MBS 1</span>` : ''}
+                <span class="font-bold text-zinc-200">${esc(m.league)}</span>
+                <span class="text-zinc-500 text-[11px]">${esc(formatTime(m.match_time))}</span>
+              </div>
+              <div class="flex items-center gap-1.5">
+                ${statusBadge(m.status)}
+                <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold ${m.is_manual ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40' : 'bg-sky-500/15 text-sky-300 border border-sky-500/30'}">${m.is_manual ? 'Owl Özel' : 'Otomatik'}</span>
+              </div>
+            </div>
+
+            <div class="flex items-center justify-between gap-3">
+              <div class="flex items-center gap-2.5 flex-1 min-w-0">
+                ${m.home_logo ? `<img src="${esc(m.home_logo)}" class="w-9 h-9 object-contain shrink-0" alt="" />` : `<div class="w-9 h-9 rounded-xl bg-zinc-800 text-white font-black text-xs flex items-center justify-center shrink-0">${esc(m.home_code)}</div>`}
+                <span class="font-extrabold text-sm sm:text-base text-white truncate">${esc(m.home_team)}</span>
+              </div>
+              <span class="px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-800 text-xs font-black text-amber-400 shrink-0">${m.actual_score ? esc(m.actual_score) : 'VS'}</span>
+              <div class="flex items-center justify-end gap-2.5 flex-1 min-w-0 text-right">
+                <span class="font-extrabold text-sm sm:text-base text-white truncate">${esc(m.away_team)}</span>
+                ${m.away_logo ? `<img src="${esc(m.away_logo)}" class="w-9 h-9 object-contain shrink-0" alt="" />` : `<div class="w-9 h-9 rounded-xl bg-zinc-800 text-white font-black text-xs flex items-center justify-center shrink-0">${esc(m.away_code)}</div>`}
+              </div>
+            </div>
+
+            <div class="rounded-2xl bg-zinc-950/90 border border-zinc-800 p-3.5 space-y-2">
+              <div class="grid grid-cols-3 gap-2 text-center">
+                <div class="bg-zinc-900 rounded-xl p-2 border border-zinc-800">
+                  <span class="block text-[10px] text-zinc-500 font-bold uppercase">Tahmin</span>
+                  <span class="block text-sm font-black text-amber-400 mt-0.5">${esc(p.normal)}</span>
+                </div>
+                <div class="bg-zinc-900 rounded-xl p-2 border border-zinc-800">
+                  <span class="block text-[10px] text-zinc-500 font-bold uppercase">Skor</span>
+                  <span class="block text-sm font-black text-white mt-0.5">${p.sh} - ${p.sa}</span>
+                </div>
+                <div class="bg-zinc-900 rounded-xl p-2 border border-zinc-800">
+                  <span class="block text-[10px] text-zinc-500 font-bold uppercase">Güven</span>
+                  <span class="block text-sm font-black text-emerald-400 mt-0.5">%${p.conf}</span>
+                </div>
+              </div>
+              <p class="text-xs text-zinc-300"><strong class="${m.is_manual ? 'text-amber-400' : 'text-sky-400'}">${m.is_manual ? '@OwlAnaliz:' : 'Sistem:'}</strong> ${esc(p.note)}</p>
+            </div>
+
+            <div class="space-y-1.5">
+              <div class="grid grid-cols-3 gap-2">
+                <button type="button" data-vote="${m.id}" data-pick="home" class="vote-btn py-1.5 rounded-xl text-xs font-bold border ${uv === 'home' ? 'bg-emerald-500 text-zinc-950 border-emerald-500' : 'bg-zinc-950 text-zinc-300 border-zinc-800'}">MS 1 • %${pH}</button>
+                <button type="button" data-vote="${m.id}" data-pick="draw" class="vote-btn py-1.5 rounded-xl text-xs font-bold border ${uv === 'draw' ? 'bg-amber-500 text-zinc-950 border-amber-500' : 'bg-zinc-950 text-zinc-300 border-zinc-800'}">MS X • %${pD}</button>
+                <button type="button" data-vote="${m.id}" data-pick="away" class="vote-btn py-1.5 rounded-xl text-xs font-bold border ${uv === 'away' ? 'bg-sky-500 text-zinc-950 border-sky-500' : 'bg-zinc-950 text-zinc-300 border-zinc-800'}">MS 2 • %${pA}</button>
+              </div>
+              <div class="h-1.5 w-full rounded-full overflow-hidden bg-zinc-800 flex">
+                <div class="vote-bar bg-emerald-500" style="width:${pH}%"></div>
+                <div class="vote-bar bg-amber-400" style="width:${pD}%"></div>
+                <div class="vote-bar bg-sky-500" style="width:${pA}%"></div>
+              </div>
+            </div>
+
+            <div class="pt-2 border-t border-zinc-800/80 flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <button type="button" data-comments="${m.id}" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-zinc-800 hover:bg-zinc-700 text-zinc-200">${m.comments.length} Yorum</button>
+                <button type="button" data-share="${m.id}" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-zinc-800 hover:bg-zinc-700 text-sky-400">X’te Paylaş</button>
+              </div>
+              ${state.isAdmin ? `<button type="button" data-edit="${m.id}" class="px-3 py-1.5 rounded-xl text-xs font-extrabold bg-amber-500/15 hover:bg-amber-500 text-amber-300 hover:text-zinc-950 border border-amber-500/40 transition">Düzenle</button>` : ''}
+            </div>
+          </article>
+        `;
+      }).join('');
+
+      grid.querySelectorAll('.vote-btn').forEach(b => b.addEventListener('click', () => handleVote(b.dataset.vote, b.dataset.pick)));
+      grid.querySelectorAll('[data-comments]').forEach(b => b.addEventListener('click', () => openComments(b.dataset.comments)));
+      grid.querySelectorAll('[data-share]').forEach(b => b.addEventListener('click', () => openShare(b.dataset.share)));
+      grid.querySelectorAll('[data-edit]').forEach(b => b.addEventListener('click', () => openEdit(b.dataset.edit)));
+    }
+
+    async function handleVote(mid, pick) {
+      const m = state.matches.find(x => x.id === mid);
+      if (!m) return;
+      const prev = state.userVotes[mid] || null;
+      const newPick = prev === pick ? null : pick;
+
+      if (prev) m[`votes_${prev}`] = Math.max(0, (m[`votes_${prev}`] || 0) - 1);
+      if (newPick) m[`votes_${newPick}`] = (m[`votes_${newPick}`] || 0) + 1;
+      if (newPick) state.userVotes[mid] = newPick;
+      else delete state.userVotes[mid];
+      try { localStorage.setItem('owl_votes', JSON.stringify(state.userVotes)); } catch {}
+      renderAll();
+
+      if (sb) {
+        const { error } = await sb.rpc('cast_vote', { p_match_id: mid, p_pick: newPick || '', p_prev_pick: prev });
+        if (error) toast('Oy kaydedilemedi: ' + error.message, 'error');
+      }
+      toast(newPick ? 'Oyun kaydedildi!' : 'Oyun geri alındı.', 'info');
+    }
+
+    function renderTracker() {
+      document.getElementById('tracker-tbody').innerHTML = state.matches.map(m => {
+        const p = getPick(m);
+        return `
+          <tr>
+            <td class="py-3 px-2 font-bold text-white whitespace-nowrap">${esc(m.home_team)} - ${esc(m.away_team)}<div class="text-[10px] text-zinc-500 font-normal">${esc(m.league)}</div></td>
+            <td class="py-3 px-2 whitespace-nowrap">${m.is_manual ? '<span class="text-amber-400 font-bold text-xs">Owl Özel</span>' : '<span class="text-sky-400 text-xs">Otomatik</span>'}</td>
+            <td class="py-3 px-2 font-bold text-amber-300 whitespace-nowrap">${esc(p.normal)}</td>
+            <td class="py-3 px-2 text-zinc-200 whitespace-nowrap">${p.sh} - ${p.sa}</td>
+            <td class="py-3 px-2 text-center font-mono text-zinc-300 whitespace-nowrap">${m.actual_score ? esc(m.actual_score) : '—'}</td>
+            <td class="py-3 px-2 text-right whitespace-nowrap">${statusBadge(m.status)}</td>
+          </tr>`;
+      }).join('');
+
+      const won = state.matches.filter(m => m.status === 'won').length;
+      const lost = state.matches.filter(m => m.status === 'lost').length;
+      const pending = state.matches.filter(m => m.status === 'pending').length;
+      const ctx = document.getElementById('results-chart');
+      if (ctx && window.Chart) {
+        if (resultsChart) resultsChart.destroy();
+        resultsChart = new Chart(ctx, {
+          type: 'doughnut',
+          data: { labels: ['Tuttu', 'Yattı', 'Bekliyor'], datasets: [{ data: [won, lost, pending], backgroundColor: ['#10b981', '#f43f5e', '#f59e0b'], borderColor: '#18181b', borderWidth: 3 }] },
+          options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { color: '#d4d4d8' } } } }
+        });
+      }
+    }
+
+    function renderCommentsFeed() {
+      const box = document.getElementById('all-comments-list');
+      const items = [];
+      state.matches.forEach(m => (m.comments || []).forEach(c => items.push({ ...c, match: m })));
+      items.sort((a, b) => (b.likes || 0) - (a.likes || 0));
+      if (!items.length) {
+        box.innerHTML = `<div class="bg-zinc-900/60 border border-zinc-800 rounded-2xl p-8 text-center text-sm text-zinc-500">Henüz yorum yok.</div>`;
+        return;
+      }
+      box.innerHTML = items.map(c => `
+        <div class="bg-zinc-900/80 border border-zinc-800 rounded-2xl p-4 space-y-2">
+          <div class="flex justify-between text-xs"><strong class="text-white">${esc(c.author)}</strong><span class="text-zinc-500">${esc(c.match.home_team)} - ${esc(c.match.away_team)}</span></div>
+          <p class="text-sm text-zinc-300">${esc(c.body)}</p>
+        </div>`).join('');
+    }
+
+    function openEdit(mid) {
+      const m = state.matches.find(x => x.id === mid);
+      if (!m) return;
+      const p = getPick(m);
+      document.getElementById('em-id').value = m.id;
+      document.getElementById('em-title').textContent = `${m.home_team} vs ${m.away_team}`;
+      document.getElementById('em-mbs1').checked = !!m.is_mbs1;
+      document.getElementById('em-normal').value = p.normal;
+      document.getElementById('em-conf').value = p.conf;
+      document.getElementById('em-sh').value = p.sh;
+      document.getElementById('em-sa').value = p.sa;
+      document.getElementById('em-note').value = p.note;
+      document.getElementById('em-status').value = m.status || 'pending';
+      document.getElementById('em-actual').value = m.actual_score || '';
+      document.getElementById('edit-modal').classList.remove('hidden');
+    }
+
+    function openComments(mid) {
+      activeCommentMatchId = mid;
+      const m = state.matches.find(x => x.id === mid);
+      if (!m) return;
+      document.getElementById('cm-title').textContent = `${m.home_team} vs ${m.away_team}`;
+      const list = document.getElementById('cm-list');
+      list.innerHTML = m.comments.length ? m.comments.map(c => `
+        <div class="bg-zinc-900 border border-zinc-800 rounded-xl p-3 space-y-1">
+          <div class="flex justify-between text-xs"><strong class="text-white">${esc(c.author)}</strong><span class="text-zinc-500">${esc(formatTime(c.created_at))}</span></div>
+          <p class="text-sm text-zinc-300">${esc(c.body)}</p>
+        </div>`).join('') : `<p class="text-center text-sm text-zinc-500 py-6">İlk yorumu sen yaz!</p>`;
+      document.getElementById('comments-modal').classList.remove('hidden');
+    }
+
+    function openShare(mid) {
+      const m = state.matches.find(x => x.id === mid);
+      if (!m) return;
+      const p = getPick(m);
+      document.getElementById('share-text').value = `🦉 Owl Analiz | ${m.is_mbs1 ? 'Günün Tek Maçı (MBS 1)' : m.league}\n\n⚽ ${m.home_team} - ${m.away_team}\n📌 Tahmin: ${p.normal}\n🎯 Skor: ${p.sh} - ${p.sa}\n📊 Güven: %${p.conf}\n\n💬 ${p.note}\n\nTeşvik içermez. +18 #OwlAnaliz`;
+      document.getElementById('share-modal').classList.remove('hidden');
+    }
+
+    // Event bindings
+    document.querySelectorAll('[data-close]').forEach(btn => btn.addEventListener('click', () => document.getElementById(btn.dataset.close).classList.add('hidden')));
+    document.querySelectorAll('[data-tab]').forEach(btn => btn.addEventListener('click', () => { state.tab = btn.dataset.tab; renderAll(); }));
+    document.querySelectorAll('.flt-btn').forEach(btn => btn.addEventListener('click', () => { state.filter = btn.dataset.filter; renderAll(); }));
+    document.getElementById('brand-home').addEventListener('click', () => { state.tab = 'matches'; renderAll(); });
+    document.getElementById('search-input').addEventListener('input', (e) => { state.search = e.target.value; renderMatches(); });
+
+    document.getElementById('btn-auth-toggle').addEventListener('click', async () => {
+      if (state.isAdmin) {
+        if (sb) await sb.auth.signOut();
+        state.isAdmin = false;
+        state.userEmail = null;
+        toast('Editör oturumu kapatıldı.', 'info');
+        renderAll();
+      } else {
+        if (!sb) {
+          state.isAdmin = true;
+          toast('Demo modunda Editör Modu açıldı.', 'info');
+          renderAll();
+          return;
+        }
+        document.getElementById('login-modal').classList.remove('hidden');
+      }
+    });
+
+    document.getElementById('login-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!sb) return;
+      const email = document.getElementById('login-email').value.trim();
+      const password = document.getElementById('login-password').value;
+      const { error } = await sb.auth.signInWithPassword({ email, password });
+      if (error) { toast('Giriş hatası: ' + error.message, 'error'); return; }
+      state.isAdmin = true;
+      document.getElementById('login-modal').classList.add('hidden');
+      toast('Hoş geldin @OwlAnaliz! Editör Modu aktif.');
+      renderAll();
+    });
+
+    document.getElementById('edit-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const id = document.getElementById('em-id').value;
+      const payload = {
+        is_mbs1: document.getElementById('em-mbs1').checked,
+        is_manual: true,
+        manual_normal: document.getElementById('em-normal').value.trim(),
+        manual_confidence: parseInt(document.getElementById('em-conf').value, 10) || 70,
+        manual_score_home: parseInt(document.getElementById('em-sh').value, 10) || 0,
+        manual_score_away: parseInt(document.getElementById('em-sa').value, 10) || 0,
+        manual_note: document.getElementById('em-note').value.trim(),
+        status: document.getElementById('em-status').value,
+        actual_score: document.getElementById('em-actual').value.trim()
+      };
+      if (sb) {
+        const { error } = await sb.from('matches').update(payload).eq('id', id);
+        if (error) { toast('Güncelleme hatası: ' + error.message, 'error'); return; }
+      }
+      const m = state.matches.find(x => x.id === id);
+      if (m) Object.assign(m, payload);
+      document.getElementById('edit-modal').classList.add('hidden');
+      toast('Tahmin Owl Özel olarak kaydedildi!');
+      renderAll();
+    });
+
+    document.getElementById('btn-revert-auto').addEventListener('click', async () => {
+      const id = document.getElementById('em-id').value;
+      if (sb) await sb.from('matches').update({ is_manual: false }).eq('id', id);
+      const m = state.matches.find(x => x.id === id);
+      if (m) m.is_manual = false;
+      document.getElementById('edit-modal').classList.add('hidden');
+      toast('Otomatik tahmine dönüldü.', 'info');
+      renderAll();
+    });
+
+    document.getElementById('btn-open-add').addEventListener('click', () => document.getElementById('add-modal').classList.remove('hidden'));
+    document.getElementById('add-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const home = document.getElementById('am-home').value.trim();
+      const away = document.getElementById('am-away').value.trim();
+      const row = {
+        league: document.getElementById('am-league').value.trim(),
+        home_team: home,
+        away_team: away,
+        home_code: home.slice(0, 3).toUpperCase(),
+        away_code: away.slice(0, 3).toUpperCase(),
+        match_time: new Date().toISOString(),
+        is_mbs1: document.getElementById('am-mbs1').checked,
+        auto_normal: 'MS 1',
+        auto_score_home: 2,
+        auto_score_away: 1,
+        auto_confidence: 65,
+        auto_note: 'Manuel eklendi — otomatik başlangıç tahmini.',
+        status: 'pending'
+      };
+      if (sb) {
+        const { data, error } = await sb.from('matches').insert(row).select('*, comments(*)').single();
+        if (error) { toast('Ekleme hatası: ' + error.message, 'error'); return; }
+        state.matches.unshift({ ...data, comments: [] });
+      } else {
+        state.matches.unshift({ ...row, id: 'demo_' + Date.now(), votes_home: 0, votes_draw: 0, votes_away: 0, comments: [] });
+      }
+      document.getElementById('add-form').reset();
+      document.getElementById('add-modal').classList.add('hidden');
+      toast(`${home} - ${away} eklendi!`);
+      renderAll();
+    });
+
+    document.getElementById('cm-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!activeCommentMatchId) return;
+      const author = document.getElementById('cm-author').value.trim() || 'Takipçi';
+      const body = document.getElementById('cm-body').value.trim();
+      const m = state.matches.find(x => x.id === activeCommentMatchId);
+      if (!m || !body) return;
+
+      if (sb) {
+        const { data, error } = await sb.from('comments').insert({ match_id: m.id, author, body }).select().single();
+        if (error) { toast('Yorum hatası: ' + error.message, 'error'); return; }
+        m.comments.unshift(data);
+      } else {
+        m.comments.unshift({ id: 'dc_' + Date.now(), author, body, likes: 0, created_at: new Date().toISOString() });
+      }
+      document.getElementById('cm-body').value = '';
+      openComments(m.id);
+      renderAll();
+      toast('Yorumun paylaşıldı!');
+    });
+
+    document.getElementById('btn-copy-daily-x').addEventListener('click', () => {
+      const mbs = state.matches.filter(m => m.is_mbs1 && m.status === 'pending').slice(0, 5);
+      const lines = mbs.map(m => { const p = getPick(m); return `• ${m.home_team} - ${m.away_team}: ${p.normal} | Skor: ${p.sh}-${p.sa}`; }).join('\n');
+      document.getElementById('share-text').value = `🦉 @OwlAnaliz — Günün Tek Maçları (MBS 1)\n\n${lines || 'Bugün için maç eklendiğinde özet burada oluşur.'}\n\nTeşvik içermez. +18 #OwlAnaliz`;
+      document.getElementById('share-modal').classList.remove('hidden');
+    });
+
+    document.getElementById('btn-copy-share').addEventListener('click', () => {
+      const ta = document.getElementById('share-text');
+      ta.select();
+      try { navigator.clipboard?.writeText(ta.value); } catch { document.execCommand('copy'); }
+      toast('X paylaşım metni kopyalandı!');
+    });
+
+    loadData();
+  </script>
+</body>
+</html>
