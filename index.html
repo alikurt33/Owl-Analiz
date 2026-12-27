@@ -1,389 +1,94 @@
-                ${statusBadge(m.status)}
-                <span class="px-2 py-0.5 rounded-md text-[10px] font-bold ${m.is_manual ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40' : 'bg-zinc-800 text-zinc-300'}">${m.is_manual ? 'Owl Özel' : 'Otomatik'}</span>
-                ${state.isAdmin ? `<button type="button" data-edit="${esc(m.id)}" class="px-2 py-0.5 rounded-md bg-zinc-800 hover:bg-amber-500 hover:text-zinc-950 text-zinc-200 text-[10px] font-bold transition">Düzenle</button>` : ''}
-              </div>
-            </div>
-
-            <div class="grid grid-cols-7 items-center gap-2 text-center">
-              <div class="col-span-3 flex flex-col items-center gap-1">
-                <span class="w-10 h-10 rounded-2xl bg-zinc-800 border border-zinc-700 flex items-center justify-center font-black text-xs text-amber-300">${esc(m.home_code || m.home_team?.slice(0, 3).toUpperCase() || 'EV')}</span>
-                <span class="text-sm font-extrabold text-white leading-tight">${esc(m.home_team)}</span>
-              </div>
-              <div class="col-span-1 flex flex-col items-center">
-                <span class="text-[11px] font-black text-zinc-500">VS</span>
-                ${m.actual_score ? `<span class="mt-1 px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 text-[11px] font-extrabold">${esc(m.actual_score)}</span>` : ''}
-              </div>
-              <div class="col-span-3 flex flex-col items-center gap-1">
-                <span class="w-10 h-10 rounded-2xl bg-zinc-800 border border-zinc-700 flex items-center justify-center font-black text-xs text-orange-300">${esc(m.away_code || m.away_team?.slice(0, 3).toUpperCase() || 'DEP')}</span>
-                <span class="text-sm font-extrabold text-white leading-tight">${esc(m.away_team)}</span>
-              </div>
-            </div>
-
-            <div class="grid grid-cols-3 gap-2.5 bg-zinc-950/80 border border-zinc-800/80 rounded-2xl p-3 text-center">
-              <div>
-                <p class="text-[10px] font-bold uppercase text-zinc-500">Tahmin</p>
-                <p class="text-sm font-black text-amber-400 mt-0.5">${esc(p.normal || 'Statshub Bekleniyor')}</p>
-              </div>
-              <div>
-                <p class="text-[10px] font-bold uppercase text-zinc-500">Skor</p>
-                <p class="text-sm font-black text-white mt-0.5">${esc(`${p.sh} - ${p.sa}`)}</p>
-              </div>
-              <div>
-                <p class="text-[10px] font-bold uppercase text-zinc-500">Güven</p>
-                <p class="text-sm font-black text-emerald-400 mt-0.5">${p.conf ? `%${esc(p.conf)}` : '—'}</p>
-              </div>
-            </div>
-
-            ${p.note ? `<p class="text-xs text-zinc-300 leading-relaxed bg-zinc-950/50 border border-zinc-800/60 rounded-xl px-3 py-2"><strong class="text-amber-400">${m.is_manual ? '@OwlAnaliz:' : 'StatsHub:'}</strong> ${esc(p.note)}</p>` : ''}
-
-            ${tot > 0 ? `
-              <div class="space-y-1.5">
-                <div class="flex justify-between text-[11px] font-bold text-zinc-400">
-                  <span>MS 1 • %${pH}</span>
-                  <span>MS X • %${pD}</span>
-                  <span>MS 2 • %${pA}</span>
-                </div>
-                <div class="h-2 rounded-full bg-zinc-800 overflow-hidden flex">
-                  <div class="vote-bar bg-amber-500" style="width:${pH}%"></div>
-                  <div class="vote-bar bg-zinc-500" style="width:${pD}%"></div>
-                  <div class="vote-bar bg-orange-500" style="width:${pA}%"></div>
-                </div>
-              </div>
-            ` : ''}
-
-            <div class="grid grid-cols-3 gap-2">
-              <button type="button" data-vote="${esc(m.id)}" data-side="home" class="py-1.5 rounded-xl text-xs font-bold border transition ${uv === 'home' ? 'bg-amber-500 text-zinc-950 border-amber-500' : 'bg-zinc-900 text-zinc-300 border-zinc-800 hover:border-amber-500/50'}">MS 1</button>
-              <button type="button" data-vote="${esc(m.id)}" data-side="draw" class="py-1.5 rounded-xl text-xs font-bold border transition ${uv === 'draw' ? 'bg-amber-500 text-zinc-950 border-amber-500' : 'bg-zinc-900 text-zinc-300 border-zinc-800 hover:border-amber-500/50'}">MS X</button>
-              <button type="button" data-vote="${esc(m.id)}" data-side="away" class="py-1.5 rounded-xl text-xs font-bold border transition ${uv === 'away' ? 'bg-amber-500 text-zinc-950 border-amber-500' : 'bg-zinc-900 text-zinc-300 border-zinc-800 hover:border-amber-500/50'}">MS 2</button>
-            </div>
-
-            <div class="flex items-center justify-between pt-2 border-t border-zinc-800/80 text-xs">
-              <button type="button" data-comments="${esc(m.id)}" class="text-zinc-400 hover:text-white font-semibold flex items-center gap-1.5">
-                <i data-lucide="message-square" class="w-3.5 h-3.5"></i>
-                <span>${(m.comments || []).length} Yorum</span>
-              </button>
-              <button type="button" data-share="${esc(m.id)}" class="text-amber-400 hover:text-amber-300 font-bold flex items-center gap-1.5">
-                <i data-lucide="share-2" class="w-3.5 h-3.5"></i>
-                <span>X'te Paylaş</span>
-              </button>
-            </div>
-          </article>
-        `;
-      }).join('');
+<!DOCTYPE html>
+<html lang="tr" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Owl Analiz (@OwlAnaliz) — Tüm Büyük Ligler & Skor Tahminleri</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.47.10/dist/umd/supabase.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');
+    :root { color-scheme: dark; }
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background-color: #09090b;
+      color: #f4f4f5;
+      overflow-x: hidden;
     }
-
-    function renderTracker() {
-      const tbody = document.getElementById('tracker-tbody');
-      tbody.innerHTML = state.matches.map(m => {
-        const p = getPick(m);
-        return `
-          <tr>
-            <td class="py-2.5 px-2 font-bold text-white">${esc(m.home_team)} - ${esc(m.away_team)}</td>
-            <td class="py-2.5 px-2 text-zinc-400">${m.is_manual ? 'Owl Özel' : 'StatsHub'}</td>
-            <td class="py-2.5 px-2 font-bold text-amber-400">${esc(p.normal)}</td>
-            <td class="py-2.5 px-2 text-zinc-200">${esc(m.actual_score || `${p.sh} - ${p.sa}`)}</td>
-            <td class="py-2.5 px-2 text-center">${statusBadge(m.status)}</td>
-            <td class="py-2.5 px-2 text-right text-zinc-400">${esc(formatTime(m.match_time))}</td>
-          </tr>
-        `;
-      }).join('');
-
-      const won = state.matches.filter(m => m.status === 'won').length;
-      const lost = state.matches.filter(m => m.status === 'lost').length;
-      const pending = state.matches.filter(m => m.status !== 'won' && m.status !== 'lost').length;
-
-      const ctx = document.getElementById('results-chart');
-      if (!ctx || !window.Chart) return;
-      if (resultsChart) resultsChart.destroy();
-      resultsChart = new Chart(ctx, {
-        type: 'doughnut',
-        data: {
-          labels: ['Tuttu', 'Yattı', 'Bekliyor'],
-          datasets: [{
-            data: [won, lost, pending],
-            backgroundColor: ['#10b981', '#f43f5e', '#f59e0b'],
-            borderWidth: 0
-          }]
-        },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          plugins: { legend: { labels: { color: '#d4d4d8' } } }
-        }
-      });
+    .card-surface {
+      background: linear-gradient(180deg, rgba(24, 24, 27, 0.96) 0%, rgba(15, 15, 18, 0.98) 100%);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
     }
+    .card-surface:hover {
+      border-color: rgba(245, 158, 11, 0.38);
+      transform: translateY(-2px);
+      box-shadow: 0 14px 32px -12px rgba(0, 0, 0, 0.65);
+    }
+    .card-manual {
+      border-color: rgba(245, 158, 11, 0.45);
+      box-shadow: 0 0 24px -10px rgba(245, 158, 11, 0.25);
+    }
+    .vote-bar { transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1); }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .toast-in { animation: toastIn 0.22s cubic-bezier(0.16, 1, 0.3, 1); }
+    @keyframes toastIn { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
 
-    function renderCommentsFeed() {
-      const box = document.getElementById('all-comments-list');
-      const items = [];
-      state.matches.forEach(m => {
-        (m.comments || []).forEach(c => items.push({ ...c, matchLabel: `${m.home_team} - ${m.away_team}` }));
-      });
-      items.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
-      box.innerHTML = items.length ? items.map(c => `
-        <div class="bg-zinc-900/80 border border-zinc-800 rounded-2xl p-4">
-          <div class="flex items-center justify-between text-xs mb-1">
-            <span class="font-extrabold text-amber-400">${esc(c.author || 'Takipçi')}</span>
-            <span class="text-zinc-500">${esc(c.matchLabel)}</span>
+  <!-- Üst Menü -->
+  <header class="sticky top-0 z-40 bg-zinc-950/90 backdrop-blur-md border-b border-zinc-800/80">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+      <button type="button" id="brand-home" class="flex items-center gap-2.5 shrink-0 focus:outline-none">
+        <img src="assets/avatar.jpg" alt="Owl Analiz" class="w-9 h-9 rounded-full object-cover ring-2 ring-amber-500/60" />
+        <div class="text-left leading-tight">
+          <div class="flex items-center gap-1">
+            <span class="text-base sm:text-lg font-extrabold tracking-tight text-white">Owl <span class="text-amber-400">Analiz</span></span>
+            <span class="inline-flex items-center justify-center w-4 h-4 rounded-full bg-sky-500 text-white">
+              <i data-lucide="check" class="w-2.5 h-2.5 stroke-[3]"></i>
+            </span>
           </div>
-          <p class="text-sm text-zinc-200">${esc(c.body)}</p>
+          <span class="hidden sm:block text-[11px] font-medium text-zinc-400">@OwlAnaliz • Tüm Büyük Ligler</span>
         </div>
-      `).join('') : `<div class="bg-zinc-900/60 border border-zinc-800 rounded-2xl p-8 text-center text-sm text-zinc-400">Henüz yorum yok.</div>`;
-    }
+      </button>
 
-    // Varsayılan filtre: 'all' (MBS 1 kaldırıldı)
-    state.filter = 'all';
+      <nav class="hidden md:flex items-center gap-1 bg-zinc-900 p-1 rounded-xl border border-zinc-800">
+        <button type="button" data-tab="matches" class="nav-tab px-3.5 py-1.5 rounded-lg text-sm font-semibold transition flex items-center gap-1.5">
+          <i data-lucide="flame" class="w-4 h-4"></i><span>Maçlar</span>
+        </button>
+        <button type="button" data-tab="tracker" class="nav-tab px-3.5 py-1.5 rounded-lg text-sm font-semibold transition flex items-center gap-1.5">
+          <i data-lucide="bar-chart-3" class="w-4 h-4"></i><span>Şeffaf Takip</span>
+        </button>
+        <button type="button" data-tab="comments" class="nav-tab px-3.5 py-1.5 rounded-lg text-sm font-semibold transition flex items-center gap-1.5">
+          <i data-lucide="message-square-text" class="w-4 h-4"></i><span>Yorumlar</span>
+        </button>
+      </nav>
 
-    // Üst bardaki MBS 1 butonunu DOM yüklendiğinde kaldır
-    document.addEventListener('DOMContentLoaded', () => {
-      document.querySelector('.flt-btn[data-filter="mbs1"]')?.remove();
-      document.getElementById('mode-badge-text').textContent = 'Canlı • Tüm Büyük Ligler';
-    });
+      <div class="flex items-center gap-2 shrink-0">
+        <button type="button" id="btn-auth-toggle" class="px-3 py-1.5 rounded-xl text-xs sm:text-sm font-bold border transition flex items-center gap-1.5 bg-zinc-900 border-zinc-700 text-zinc-300 hover:border-amber-500/60">
+          <i data-lucide="shield" class="w-4 h-4"></i>
+          <span id="auth-btn-label">Editör Girişi</span>
+        </button>
+        <button type="button" id="btn-open-add" class="hidden bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-zinc-950 font-extrabold px-3 py-1.5 rounded-xl text-xs sm:text-sm transition flex items-center gap-1">
+          <i data-lucide="plus" class="w-4 h-4"></i>
+          <span class="hidden sm:inline">Maç Ekle</span>
+        </button>
+      </div>
+    </div>
 
-    document.addEventListener('click', async (e) => {
-      const closeId = e.target.closest('[data-close]')?.dataset.close;
-      if (closeId) document.getElementById(closeId)?.classList.add('hidden');
+    <div class="md:hidden border-t border-zinc-800/80 bg-zinc-950 px-2 py-1.5 flex items-center gap-1">
+      <button type="button" data-tab="matches" class="nav-tab-mobile flex-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition">Maçlar</button>
+      <button type="button" data-tab="tracker" class="nav-tab-mobile flex-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition">Şeffaf Takip</button>
+      <button type="button" data-tab="comments" class="nav-tab-mobile flex-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition">Yorumlar</button>
+    </div>
+  </header>
 
-      const tabBtn = e.target.closest('[data-tab]');
-      if (tabBtn) {
-        state.tab = tabBtn.dataset.tab;
-        renderAll();
-      }
-
-      const fltBtn = e.target.closest('.flt-btn');
-      if (fltBtn) {
-        state.filter = fltBtn.dataset.filter;
-        renderAll();
-      }
-
-      const voteBtn = e.target.closest('[data-vote]');
-      if (voteBtn) {
-        const id = voteBtn.dataset.vote;
-        const side = voteBtn.dataset.side;
-        const m = state.matches.find(x => String(x.id) === String(id));
-        if (!m) return;
-        const prev = state.userVotes[id];
-        if (prev === 'home') m.votes_home = Math.max(0, (m.votes_home || 0) - 1);
-        if (prev === 'draw') m.votes_draw = Math.max(0, (m.votes_draw || 0) - 1);
-        if (prev === 'away') m.votes_away = Math.max(0, (m.votes_away || 0) - 1);
-
-        if (prev === side) {
-          delete state.userVotes[id];
-        } else {
-          state.userVotes[id] = side;
-          if (side === 'home') m.votes_home = (m.votes_home || 0) + 1;
-          if (side === 'draw') m.votes_draw = (m.votes_draw || 0) + 1;
-          if (side === 'away') m.votes_away = (m.votes_away || 0) + 1;
-        }
-        localStorage.setItem('owl_votes', JSON.stringify(state.userVotes));
-        renderMatches();
-        if (sb && !String(id).startsWith('demo-')) {
-          await sb.from('matches').update({
-            votes_home: m.votes_home,
-            votes_draw: m.votes_draw,
-            votes_away: m.votes_away
-          }).eq('id', id);
-        }
-      }
-
-      const cmBtn = e.target.closest('[data-comments]');
-      if (cmBtn) {
-        activeCommentMatchId = cmBtn.dataset.comments;
-        const m = state.matches.find(x => String(x.id) === String(activeCommentMatchId));
-        if (!m) return;
-        document.getElementById('cm-title').textContent = `${m.home_team} vs ${m.away_team}`;
-        const list = document.getElementById('cm-list');
-        list.innerHTML = (m.comments || []).length ? m.comments.map(c => `
-          <div class="bg-zinc-900 border border-zinc-800 rounded-xl p-3 text-xs">
-            <div class="font-bold text-amber-400">${esc(c.author || 'Takipçi')}</div>
-            <div class="text-zinc-200 mt-1">${esc(c.body)}</div>
-          </div>
-        `).join('') : `<p class="text-xs text-zinc-500 text-center py-6">İlk yorumu sen yaz.</p>`;
-        document.getElementById('comments-modal').classList.remove('hidden');
-      }
-
-      const shareBtn = e.target.closest('[data-share]');
-      if (shareBtn) {
-        const m = state.matches.find(x => String(x.id) === String(shareBtn.dataset.share));
-        if (!m) return;
-        const p = getPick(m);
-        document.getElementById('share-text').value =
-          `🦉 Owl Analiz | ${m.league}\n${m.home_team} vs ${m.away_team}\nSeçim: ${p.normal} | Skor: ${p.sh}-${p.sa} | Güven: %${p.conf}\n${p.note || ''}\n#OwlAnaliz`;
-        document.getElementById('share-modal').classList.remove('hidden');
-      }
-
-      const editBtn = e.target.closest('[data-edit]');
-      if (editBtn && state.isAdmin) {
-        const m = state.matches.find(x => String(x.id) === String(editBtn.dataset.edit));
-        if (!m) return;
-        const p = getPick(m);
-        document.getElementById('em-id').value = m.id;
-        document.getElementById('em-title').textContent = `${m.home_team} vs ${m.away_team}`;
-        document.getElementById('em-mbs1').checked = !!m.is_mbs1;
-        document.getElementById('em-normal').value = p.normal;
-        document.getElementById('em-conf').value = p.conf;
-        document.getElementById('em-sh').value = p.sh;
-        document.getElementById('em-sa').value = p.sa;
-        document.getElementById('em-note').value = p.note;
-        document.getElementById('em-status').value = m.status || 'pending';
-        document.getElementById('em-actual').value = m.actual_score || '';
-        document.getElementById('edit-modal').classList.remove('hidden');
-      }
-    });
-
-    document.getElementById('brand-home').addEventListener('click', () => {
-      state.tab = 'matches';
-      state.filter = 'all';
-      renderAll();
-    });
-
-    document.getElementById('search-input').addEventListener('input', (e) => {
-      state.search = e.target.value;
-      renderMatches();
-    });
-
-    document.getElementById('btn-auth-toggle').addEventListener('click', async () => {
-      if (state.isAdmin && sb) {
-        await sb.auth.signOut();
-        state.isAdmin = false;
-        toast('Çıkış yapıldı', 'info');
-        renderAll();
-        return;
-      }
-      document.getElementById('login-modal').classList.remove('hidden');
-    });
-
-    document.getElementById('login-form').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      if (!sb) return toast('Supabase bağlı değil', 'error');
-      const email = document.getElementById('login-email').value.trim();
-      const password = document.getElementById('login-password').value;
-      const { error } = await sb.auth.signInWithPassword({ email, password });
-      if (error) return toast('Giriş hatası: ' + error.message, 'error');
-      document.getElementById('login-modal').classList.add('hidden');
-      toast('Editör girişi başarılı');
-      await loadData();
-    });
-
-    document.getElementById('btn-open-add').addEventListener('click', () => {
-      document.getElementById('add-modal').classList.remove('hidden');
-    });
-
-    document.getElementById('add-form').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const league = document.getElementById('am-league').value.trim();
-      const home = document.getElementById('am-home').value.trim();
-      const away = document.getElementById('am-away').value.trim();
-      const is_mbs1 = document.getElementById('am-mbs1').checked;
-      const payload = {
-        league,
-        home_team: home,
-        away_team: away,
-        home_code: home.slice(0, 3).toUpperCase(),
-        away_code: away.slice(0, 3).toUpperCase(),
-        match_time: new Date().toISOString(),
-        is_mbs1,
-        auto_normal: 'Statshub Bekleniyor',
-        auto_score_home: 0,
-        auto_score_away: 0,
-        auto_confidence: 0,
-        auto_note: 'StatsHub verisi bekleniyor; otomatik şablon uygulanmadı.',
-        is_manual: false,
-        status: 'pending'
-      };
-      if (sb) {
-        const { error } = await sb.from('matches').insert(payload);
-        if (error) return toast('Eklenemedi: ' + error.message, 'error');
-        await loadData();
-      } else {
-        state.matches.unshift({ id: 'local-' + Date.now(), ...payload, comments: [] });
-        renderAll();
-      }
-      document.getElementById('add-modal').classList.add('hidden');
-      toast('Maç eklendi');
-    });
-
-    document.getElementById('edit-form').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const id = document.getElementById('em-id').value;
-      const updates = {
-        is_mbs1: document.getElementById('em-mbs1').checked,
-        is_manual: true,
-        manual_normal: document.getElementById('em-normal').value.trim(),
-        manual_confidence: Number(document.getElementById('em-conf').value),
-        manual_score_home: Number(document.getElementById('em-sh').value),
-        manual_score_away: Number(document.getElementById('em-sa').value),
-        manual_note: document.getElementById('em-note').value.trim(),
-        status: document.getElementById('em-status').value,
-        actual_score: document.getElementById('em-actual').value.trim()
-      };
-      if (sb && !String(id).startsWith('demo-')) {
-        const { error } = await sb.from('matches').update(updates).eq('id', id);
-        if (error) return toast('Güncellenemedi: ' + error.message, 'error');
-        await loadData();
-      } else {
-        const m = state.matches.find(x => String(x.id) === String(id));
-        if (m) Object.assign(m, updates);
-        renderAll();
-      }
-      document.getElementById('edit-modal').classList.add('hidden');
-      toast('Analiz güncellendi');
-    });
-
-    document.getElementById('btn-revert-auto').addEventListener('click', async () => {
-      const id = document.getElementById('em-id').value;
-      const updates = { is_manual: false };
-      if (sb && !String(id).startsWith('demo-')) {
-        const { error } = await sb.from('matches').update(updates).eq('id', id);
-        if (error) return toast('Dönülemedi: ' + error.message, 'error');
-        await loadData();
-      } else {
-        const m = state.matches.find(x => String(x.id) === String(id));
-        if (m) m.is_manual = false;
-        renderAll();
-      }
-      document.getElementById('edit-modal').classList.add('hidden');
-      toast('Otomatik analize dönüldü');
-    });
-
-    document.getElementById('cm-form').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const author = document.getElementById('cm-author').value.trim() || 'Takipçi';
-      const body = document.getElementById('cm-body').value.trim();
-      if (!body || !activeCommentMatchId) return;
-      const m = state.matches.find(x => String(x.id) === String(activeCommentMatchId));
-      if (!m) return;
-
-      if (sb && !String(activeCommentMatchId).startsWith('demo-')) {
-        const { error } = await sb.from('comments').insert({ match_id: activeCommentMatchId, author, body });
-        if (error) return toast('Yorum gönderilemedi: ' + error.message, 'error');
-        await loadData();
-      } else {
-        m.comments = m.comments || [];
-        m.comments.unshift({ id: 'c-' + Date.now(), author, body, created_at: new Date().toISOString() });
-        renderMatches();
-      }
-      document.getElementById('cm-body').value = '';
-      document.getElementById('comments-modal').classList.add('hidden');
-      toast('Yorum eklendi');
-    });
-
-    document.getElementById('btn-copy-daily-x').addEventListener('click', () => {
-      const lines = state.matches.slice(0, 5).map(m => {
-        const p = getPick(m);
-        return `• ${m.home_team} - ${m.away_team}: ${p.normal} (${p.sh}-${p.sa}, %${p.conf})`;
-      });
-      navigator.clipboard?.writeText(`🦉 Owl Analiz Günün Özeti\n${lines.join('\n')}\n#OwlAnaliz`);
-      toast('X özeti kopyalandı');
-    });
-
-    document.getElementById('btn-copy-share').addEventListener('click', () => {
-      const txt = document.getElementById('share-text').value;
-      navigator.clipboard?.writeText(txt);
-      toast('Paylaşım metni kopyalandı');
-    });
-
-    loadData();
-  </script>
-</body>
-</html>
+  <!-- Hero -->
+  <section class="relative overflow-hidden bg-zinc-950 border-b border-zinc-800/80">
+    <img src="assets/banner.jpg" alt="Owl Analiz Banner" class="absolute inset-0 w-full h-full object-cover opacity-50" />
+    <div class="absolute inset-0 bg-gradient-to-r from-zinc-950 via-zinc-950/85 to-orange-950/55"></div>
+    <div class="relative max-w-7xl mx-auto px-4 sm:px-6 py-7 sm:py-9 flex flex-col lg:
