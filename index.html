@@ -92,3 +92,18 @@
     <img src="assets/banner.jpg" alt="Owl Analiz Banner" class="absolute inset-0 w-full h-full object-cover opacity-50" />
     <div class="absolute inset-0 bg-gradient-to-r from-zinc-950 via-zinc-950/85 to-orange-950/55"></div>
     <div class="relative max-w-7xl mx-auto px-4 sm:px-6 py-7 sm:py-9 flex flex-col lg:
+<!-- 1) Butonu kaldırırken state'i 'all' yap -->
+<script>
+  (function () {
+    const fix = () => {
+      if (window.state) {
+        window.state.filter = 'all';
+      }
+      document.querySelectorAll('[data-filter="mbs1"]').forEach((el) => el.remove());
+      const badge = document.getElementById('mode-badge-text');
+      if (badge) badge.textContent = 'Canlı • Tüm Büyük Ligler';
+    };
+    document.addEventListener('DOMContentLoaded', fix);
+    setTimeout(fix, 300);
+  })();
+</script>
