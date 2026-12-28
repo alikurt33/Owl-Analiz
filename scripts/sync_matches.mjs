@@ -28,6 +28,8 @@ const poisson = (k, lam) => {
   return r;
 };
 
+let cachedModels = null;
+
 function isWon(pick, h, a) {
   if (h == null || a == null) return false;
   const p = String(pick || '').toUpperCase();
@@ -252,8 +254,54 @@ function findOddsForMatch(fix, oddsMap) {
   return null;
 }
 
+async function discoverGeminiModels(key) {
+  if (cachedModels) return cachedModels;
+  const defaults = ['gemini-3-flash-preview', 'gemini-2.5-flash-lite', 'gemini-3.1-flash-lite-preview'];
+  try {
+    let res = await fetch('https://generativelanguage.googleapis.com/v1beta/models', {
+      headers: { 'x-goog-api-key': key }
+    });
+    if (!res.ok) {
+      res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}`);
+    }
+    if (!res.ok) {
+      cachedModels = defaults;
+      return cachedModels;
+    }
+    const data = await res.json();
+    const names = (data?.models || [])
+      .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+      .map((m) => String(m.name || '').replace(/^models\//, ''))
+      .filter((n) => n.includes('flash'));
+    cachedModels = [...new Set([...names, ...defaults])];
+    console.log(`[GEMINI_MODELS] ${cachedModels.slice(0, 5).join(', ')}`);
+    return cachedModels;
+  } catch {
+    cachedModels = defaults;
+    return cachedModels;
+  }
+}
+
+async function callGeminiModel(model, body, key) {
+  const baseUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+  let res = await fetch(baseUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+    body: JSON.stringify(body)
+  });
+  if (!res.ok && (res.status === 400 || res.status === 401 || res.status === 403)) {
+    res = await fetch(`${baseUrl}?key=${encodeURIComponent(key)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+  }
+  return res;
+}
+
 async function analyzeWithConsensusAndGemini(fix, s, hS, aS, consensus) {
-  if (!GEMINI_API_KEY) {
+  const key = String(GEMINI_API_KEY || '').trim();
+  if (!key) {
     console.warn('[GEMINI_ERR] GEMINI_API_KEY tanimli degil');
     return null;
   }
@@ -268,23 +316,18 @@ async function analyzeWithConsensusAndGemini(fix, s, hS, aS, consensus) {
     '{"normal":"...","score_home":0,"score_away":0,"confidence":68,"note":"..."}'
   ].join('\n');
 
-  const models = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+  const body = {
+    contents: [{ parts: [{ text: prompt }] }],
+    generationConfig: { responseMimeType: 'application/json', temperature: 0.55 }
+  };
+
+  const models = await discoverGeminiModels(key);
   for (const model of models) {
     try {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_API_KEY}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: { responseMimeType: 'application/json', temperature: 0.55 }
-          })
-        }
-      );
+      const res = await callGeminiModel(model, body, key);
       if (!res.ok) {
         const errText = await res.text().catch(() => '');
-        console.warn(`[GEMINI_ERR] ${model} HTTP ${res.status}: ${errText.slice(0, 140)}`);
+        console.warn(`[GEMINI_ERR] ${model} HTTP ${res.status}: ${errText.slice(0, 120)}`);
         continue;
       }
       const data = await res.json();
