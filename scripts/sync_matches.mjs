@@ -21,6 +21,7 @@ const LOCK_STATUSES = new Set(['1H', 'HT', '2H', 'ET', 'BT', 'P', 'FT', 'AET', '
 const DONE_STATUSES = new Set(['FT', 'AET', 'PEN']);
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 const MIN_ODD = 1.40;
+const MAX_ODD = 2.40;
 
 const LEAGUE_PROFILE = {
   78:  { pace: 1.24, corners: 10.1, cards: 4.1, offsides: 3.6, oddsSport: 'soccer_germany_bundesliga' },
@@ -454,11 +455,15 @@ async function buildPick(fix, cache, oddsCache) {
   const { grid, probs } = computePoisson(hS, aS, fix.league.id, hRec, aRec);
 
   const candidates = Object.entries(mergedMarkets)
-    .filter(([, odd]) => Number.isFinite(+odd) && +odd >= MIN_ODD)
-    .map(([pick, odd]) => {
-      const p = probs[pick] ?? null;
-      const ev = p != null ? p * (+odd) - 1 : -1;
-      return { pick, odd: +odd, p, ev };
+    .map(([pick, rawOdd]) => ({ pick, odd: Number(rawOdd), p: probs[pick] ?? null }))
+    .filter(({ pick, odd, p }) => {
+      if (!Number.isFinite(odd) || odd < MIN_ODD || odd > MAX_ODD) return false;
+      if (pick.includes('&') && (odd > 2.20 || p == null || p < 0.45)) return false;
+      return true;
+    })
+    .map(({ pick, odd, p }) => {
+      const ev = p != null ? p * odd - 1 : -1;
+      return { pick, odd, p, ev };
     })
     .sort((a, b) => b.ev - a.ev);
 
@@ -468,7 +473,7 @@ async function buildPick(fix, cache, oddsCache) {
       auto_score_home: grid[0].h,
       auto_score_away: grid[0].a,
       auto_confidence: null,
-      auto_note: 'Doğrulanmış 1.40 ve üzeri piyasa oranı bulunamadı.'
+      auto_note: '1.40 - 2.40 aralığında doğrulanmış piyasa oranı bulunamadı.'
     };
   }
 
@@ -481,7 +486,7 @@ async function buildPick(fix, cache, oddsCache) {
     auto_normal: best.pick,
     auto_score_home: grid[0].h,
     auto_score_away: grid[0].a,
-    auto_confidence: best.p != null ? clamp(Math.round(best.p * 100), 40, 92) : 60,
+    auto_confidence: best.p != null ? clamp(Math.round(best.p * 100), 35, 85) : 55,
     auto_note: await writeNoteOnly(fix, best.pick, hS, aS, recAvg)
   };
 }
