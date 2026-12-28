@@ -254,9 +254,14 @@ function findOddsForMatch(fix, oddsMap) {
   return null;
 }
 
+function isTextCapableFlash(name) {
+  const n = name.toLowerCase();
+  return n.includes('flash') && !/(tts|audio|image|live|native-audio|embedding|veo|imagen)/.test(n);
+}
+
 async function discoverGeminiModels(key) {
   if (cachedModels) return cachedModels;
-  const defaults = ['gemini-3-flash-preview', 'gemini-2.5-flash-lite', 'gemini-3.1-flash-lite-preview'];
+  const preferred = ['gemini-flash-lite-latest', 'gemini-2.5-flash-lite', 'gemini-flash-latest', 'gemini-3-flash-preview'];
   try {
     let res = await fetch('https://generativelanguage.googleapis.com/v1beta/models', {
       headers: { 'x-goog-api-key': key }
@@ -265,38 +270,51 @@ async function discoverGeminiModels(key) {
       res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}`);
     }
     if (!res.ok) {
-      cachedModels = defaults;
+      cachedModels = preferred;
       return cachedModels;
     }
     const data = await res.json();
-    const names = (data?.models || [])
+    const discovered = (data?.models || [])
       .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
       .map((m) => String(m.name || '').replace(/^models\//, ''))
-      .filter((n) => n.includes('flash'));
-    cachedModels = [...new Set([...names, ...defaults])];
-    console.log(`[GEMINI_MODELS] ${cachedModels.slice(0, 5).join(', ')}`);
+      .filter(isTextCapableFlash);
+
+    const ordered = [
+      ...preferred.filter((m) => discovered.includes(m) || m === 'gemini-flash-lite-latest' || m === 'gemini-2.5-flash-lite'),
+      ...discovered.filter((m) => !preferred.includes(m))
+    ];
+    cachedModels = [...new Set(ordered)].slice(0, 4);
+    console.log(`[GEMINI_MODELS] ${cachedModels.join(', ')}`);
     return cachedModels;
   } catch {
-    cachedModels = defaults;
+    cachedModels = preferred;
     return cachedModels;
   }
 }
 
 async function callGeminiModel(model, body, key) {
   const baseUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
-  let res = await fetch(baseUrl, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-    body: JSON.stringify(body)
-  });
-  if (!res.ok && (res.status === 400 || res.status === 401 || res.status === 403)) {
-    res = await fetch(`${baseUrl}?key=${encodeURIComponent(key)}`, {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 15000);
+  try {
+    let res = await fetch(baseUrl, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body)
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+      body: JSON.stringify(body),
+      signal: ctrl.signal
     });
+    if (!res.ok && (res.status === 400 || res.status === 401 || res.status === 403)) {
+      res = await fetch(`${baseUrl}?key=${encodeURIComponent(key)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: ctrl.signal
+      });
+    }
+    return res;
+  } finally {
+    clearTimeout(timer);
   }
-  return res;
 }
 
 async function analyzeWithConsensusAndGemini(fix, s, hS, aS, consensus) {
