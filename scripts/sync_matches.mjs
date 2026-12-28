@@ -21,18 +21,18 @@ const DONE_STATUSES = new Set(['FT', 'AET', 'PEN']);
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 
 const LEAGUE_PROFILE = {
-  78:  { pace: 1.22, corners: 10.1, cards: 4.1, offsides: 3.6 },
-  88:  { pace: 1.24, corners: 10.5, cards: 3.9, offsides: 3.8 },
-  144: { pace: 1.17, corners: 9.9,  cards: 4.4, offsides: 3.5 },
-  61:  { pace: 1.06, corners: 9.5,  cards: 4.2, offsides: 3.4 },
-  39:  { pace: 1.11, corners: 10.7, cards: 4.0, offsides: 3.7 },
-  40:  { pace: 1.05, corners: 10.3, cards: 4.3, offsides: 3.4 },
-  71:  { pace: 1.03, corners: 10.0, cards: 5.2, offsides: 3.6 },
-  203: { pace: 1.01, corners: 9.7,  cards: 5.0, offsides: 3.5 },
-  94:  { pace: 0.99, corners: 9.6,  cards: 4.8, offsides: 3.4 },
-  135: { pace: 0.96, corners: 9.4,  cards: 4.7, offsides: 3.9 },
-  140: { pace: 0.96, corners: 9.3,  cards: 4.9, offsides: 3.8 },
-  307: { pace: 1.15, corners: 9.5,  cards: 4.1, offsides: 3.5 }
+  78:  { pace: 1.24, corners: 10.1, cards: 4.1, offsides: 3.6 },
+  88:  { pace: 1.26, corners: 10.5, cards: 3.9, offsides: 3.8 },
+  144: { pace: 1.19, corners: 9.9,  cards: 4.4, offsides: 3.5 },
+  61:  { pace: 1.08, corners: 9.5,  cards: 4.2, offsides: 3.4 },
+  39:  { pace: 1.13, corners: 10.7, cards: 4.0, offsides: 3.7 },
+  40:  { pace: 1.06, corners: 10.3, cards: 4.3, offsides: 3.4 },
+  71:  { pace: 1.04, corners: 10.0, cards: 5.2, offsides: 3.6 },
+  203: { pace: 1.02, corners: 9.7,  cards: 5.0, offsides: 3.5 },
+  94:  { pace: 1.02, corners: 9.6,  cards: 4.8, offsides: 3.4 },
+  135: { pace: 0.98, corners: 9.4,  cards: 4.7, offsides: 3.9 },
+  140: { pace: 0.98, corners: 9.3,  cards: 4.9, offsides: 3.8 },
+  307: { pace: 1.18, corners: 9.5,  cards: 4.1, offsides: 3.5 }
 };
 
 const VALID_PICKS = [
@@ -115,24 +115,44 @@ function scoreMatchesPick(pick, h, a) {
   return true;
 }
 
-function alignScoreToPick(pick, h, a, scoreGrid, lH, lA, pace = 1.0, heavyHome = false) {
+function alignScoreToPick(pick, h, a, scoreGrid, lH, lA, pace = 1.0, heavyHome = false, hS = null, aS = null) {
   const p = normalizePick(pick);
-  const sh = clamp(Number.isFinite(+h) ? Math.round(+h) : 1, 0, 5);
-  const sa = clamp(Number.isFinite(+a) ? Math.round(+a) : 1, 0, 5);
+  const gap = (hS && aS) ? ((hS.gf - aS.gf) + (aS.ga - hS.ga)) : (lH - lA);
+  const dominantHome = heavyHome || gap >= 1.45;
+  const dominantAway = gap <= -1.45;
+
+  const sh = clamp(Number.isFinite(+h) ? Math.round(+h) : 1, 0, 6);
+  const sa = clamp(Number.isFinite(+a) ? Math.round(+a) : 1, 0, 6);
+
+  if (dominantHome && p !== '2.5 ALT' && p !== 'MS X' && p !== 'MS 2') {
+    if (p === 'KG Yok') return gap >= 2.2 ? { h: 4, a: 0 } : { h: 3, a: 0 };
+    if (p === '2.5 ÜST' || p === 'MS 1' || p.includes('KORNER') || p.includes('OFSAYT')) {
+      if (sh - sa >= 2 && sh + sa >= 3) return { h: sh, a: sa };
+      return gap >= 2.2 ? { h: 4, a: 1 } : pace >= 1.15 ? { h: 4, a: 0 } : { h: 3, a: 0 };
+    }
+  }
+
+  if (dominantAway && p !== '2.5 ALT' && p !== 'MS X' && p !== 'MS 1') {
+    if (p === 'KG Yok') return gap <= -2.2 ? { h: 0, a: 4 } : { h: 0, a: 3 };
+    if (p === '2.5 ÜST' || p === 'MS 2') {
+      if (sa - sh >= 2 && sh + sa >= 3) return { h: sh, a: sa };
+      return gap <= -2.2 ? { h: 1, a: 4 } : { h: 0, a: 3 };
+    }
+  }
+
   if (scoreMatchesPick(p, sh, sa)) return { h: sh, a: sa };
 
-  if (p === 'MS 1' && heavyHome) return pace >= 1.15 ? { h: 4, a: 1 } : { h: 3, a: 0 };
   if (p === '2.5 ALT') return { h: 1, a: 0 };
-  if (p === 'KG Yok') return lH >= lA ? { h: 2, a: 0 } : { h: 0, a: 2 };
+  if (p === 'KG Yok') return lH >= lA ? { h: 3, a: 0 } : { h: 0, a: 3 };
   if (p === 'MS 1') return pace >= 1.18 ? { h: 3, a: 1 } : { h: 2, a: 0 };
   if (p === 'MS 2') return pace >= 1.18 ? { h: 1, a: 3 } : { h: 0, a: 2 };
   if (p === 'MS X') return pace >= 1.15 ? { h: 2, a: 2 } : { h: 1, a: 1 };
   if (p === '2.5 ÜST') return lH >= lA ? { h: 3, a: 1 } : { h: 1, a: 3 };
-  if (p === '1.5 ÜST') return lH >= lA ? { h: 2, a: 0 } : { h: 0, a: 2 };
-  if (p === 'KG Var') return pace >= 1.15 ? { h: 2, a: 1 } : { h: 1, a: 1 };
+  if (p === '1.5 ÜST') return lH >= lA ? { h: 3, a: 0 } : { h: 0, a: 3 };
+  if (p === 'KG Var') return pace >= 1.15 ? { h: 3, a: 1 } : { h: 2, a: 1 };
 
   const fromGrid = scoreGrid.find((s) => scoreMatchesPick(p, s.h, s.a));
-  return fromGrid ? { h: fromGrid.h, a: fromGrid.a } : { h: 2, a: 1 };
+  return fromGrid ? { h: fromGrid.h, a: fromGrid.a } : { h: 3, a: 1 };
 }
 
 async function fetchStatsHub(fix) {
@@ -150,8 +170,8 @@ async function fetchStatsHub(fix) {
     if (!d?.normal) return null;
     return {
       auto_normal: normalizePick(d.normal),
-      auto_score_home: clamp(+d.score_home || 1, 0, 5),
-      auto_score_away: clamp(+d.score_away || 1, 0, 5),
+      auto_score_home: clamp(+d.score_home || 1, 0, 6),
+      auto_score_away: clamp(+d.score_away || 1, 0, 6),
       auto_confidence: clamp(+d.confidence || 65, 55, 92),
       auto_note: cleanEditorialNote(d.note, `${fix.teams.home.name} - ${fix.teams.away.name} maçında iç saha baskısı ve hücum verimliliği belirleyici olacak.`)
     };
@@ -295,8 +315,8 @@ async function getRates(teamId, leagueId, season, isHome, cache) {
     const side = isHome ? 'home' : 'away';
     const played = Number(r?.fixtures?.played?.[side] || 0);
     if (!played) return cache.set(key, fallback), fallback;
-    const gf = clamp(Number(r.goals?.for?.total?.[side] || 0) / played, 0.3, 3.4);
-    const ga = clamp(Number(r.goals?.against?.total?.[side] || 0) / played, 0.3, 3.2);
+    const gf = clamp(Number(r.goals?.for?.total?.[side] || 0) / played, 0.3, 3.6);
+    const ga = clamp(Number(r.goals?.against?.total?.[side] || 0) / played, 0.3, 3.4);
     const formStr = String(r.form || '').slice(-5);
     const pts = [...formStr].reduce((s, c) => s + (c === 'W' ? 3 : c === 'D' ? 1 : 0), 0);
     const rate = { gf, ga, form: formStr.length ? pts / (formStr.length * 3) : fallback.form, formStr };
@@ -306,13 +326,13 @@ async function getRates(teamId, leagueId, season, isHome, cache) {
 
 function computePoissonSummary(hS, aS, hRec, aRec, leagueId) {
   const prof = LEAGUE_PROFILE[Number(leagueId)] || { pace: 1.02, corners: 9.8, cards: 4.5, offsides: 3.5 };
-  const lH = clamp((hS.gf * 0.58 + aS.ga * 0.42) * prof.pace * (1.05 + (hS.form - 0.5) * 0.18), 0.4, 3.6);
-  const lA = clamp((aS.gf * 0.58 + hS.ga * 0.42) * prof.pace * (0.95 + (aS.form - 0.5) * 0.18), 0.3, 3.3);
+  const lH = clamp((hS.gf * 0.58 + aS.ga * 0.42) * prof.pace * (1.05 + (hS.form - 0.5) * 0.18), 0.4, 4.2);
+  const lA = clamp((aS.gf * 0.58 + hS.ga * 0.42) * prof.pace * (0.95 + (aS.form - 0.5) * 0.18), 0.3, 3.6);
   let p1 = 0, pX = 0, p2 = 0, pO25 = 0, pBtts = 0;
   const scoreGrid = [];
-  for (let h = 0; h <= 5; h++) {
+  for (let h = 0; h <= 6; h++) {
     const ph = poisson(h, lH);
-    for (let a = 0; a <= 5; a++) {
+    for (let a = 0; a <= 6; a++) {
       const p = ph * poisson(a, lA);
       if (h > a) p1 += p; else if (h === a) pX += p; else p2 += p;
       if (h + a >= 3) pO25 += p;
@@ -453,7 +473,7 @@ async function analyzeWithConsensusAndGemini(fix, s, hS, aS, consensus, pickCoun
     `Ev Sahibi: form ${hS.formStr || Math.round(hS.form * 100) + '%'}, gol ${hS.gf.toFixed(1)}, yediği ${hS.ga.toFixed(1)}`,
     `Deplasman: form ${aS.formStr || Math.round(aS.form * 100) + '%'}, gol ${aS.gf.toFixed(1)}, yediği ${aS.ga.toFixed(1)}`,
     `Son maç ortalamaları (gerçek=${s.hasRealStats}): korner ${s.estCorners}, kart ${s.estCards}, ofsayt ${s.estOffsides}`,
-    `Piyasa notu: ${consensus?.heavyHome ? `${fix.teams.home.name} ezici favori (MS 1 yerine yan piyasa/değer ara)` : (consensus?.pick || 'dengeli')}`,
+    `Piyasa notu: ${consensus?.heavyHome ? `${fix.teams.home.name} ezici favori (MS 1 yerine yan piyasa/değer ara; skor farkı 3-0, 4-0 veya 4-1 olabilir)` : (consensus?.pick || 'dengeli')}`,
     `Öne çıkan aday: ${ranked[0].pick}`,
     `Kullanılabilir seçimler: ${allowedForMatch.join(', ')}`,
     'Sadece JSON döndür: {"normal":"...","score_home":0,"score_away":0,"confidence":70,"note":"..."}'
@@ -478,7 +498,7 @@ async function analyzeWithConsensusAndGemini(fix, s, hS, aS, consensus, pickCoun
         if (alt) pick = alt.pick;
       }
 
-      const aligned = alignScoreToPick(pick, parsed.score_home, parsed.score_away, s.scoreGrid, s.lH, s.lA, s.prof.pace, Boolean(consensus?.heavyHome));
+      const aligned = alignScoreToPick(pick, parsed.score_home, parsed.score_away, s.scoreGrid, s.lH, s.lA, s.prof.pace, Boolean(consensus?.heavyHome), hS, aS);
       const confBase = consensus?.heavyHome ? Math.max(Number(parsed.confidence ?? 72), 72) : Number(parsed.confidence ?? 68);
       return {
         auto_normal: pick,
@@ -527,7 +547,7 @@ async function buildPick(fix, cache, oddsCache, pickCounts) {
   const ranked = rankDataDrivenCandidates(s, consensus);
   const pick = ranked[0].pick;
   pickCounts.set(pick, (pickCounts.get(pick) || 0) + 1);
-  const aligned = alignScoreToPick(pick, s.scoreGrid[0]?.h, s.scoreGrid[0]?.a, s.scoreGrid, s.lH, s.lA, s.prof.pace, consensus.heavyHome);
+  const aligned = alignScoreToPick(pick, s.scoreGrid[0]?.h, s.scoreGrid[0]?.a, s.scoreGrid, s.lH, s.lA, s.prof.pace, consensus.heavyHome, hS, aS);
   return {
     auto_normal: pick,
     auto_score_home: aligned.h,
