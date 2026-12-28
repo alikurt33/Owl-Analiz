@@ -21,4 +21,5 @@ jobs:
           API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
           STATSHUB_ENDPOINT: ${{ secrets.STATSHUB_ENDPOINT }}
           STATSHUB_TOKEN: ${{ secrets.STATSHUB_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: node scripts/sync_matches.mjs
