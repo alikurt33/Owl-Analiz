@@ -19,6 +19,7 @@ const ALLOWED_LEAGUES = new Set([203, 39, 88, 144, 61, 94, 135, 78, 140, 71, 40,
 const LOCK_STATUSES = new Set(['1H', 'HT', '2H', 'ET', 'BT', 'P', 'FT', 'AET', 'PEN', 'LIVE']);
 const DONE_STATUSES = new Set(['FT', 'AET', 'PEN']);
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+const MIN_ODD = 1.40;
 
 const HEAVY_HOME_TEAMS = [
   'porto', 'benfica', 'sporting', 'galatasaray', 'fenerbahce', 'besiktas',
@@ -113,6 +114,23 @@ function normalizePick(raw) {
   return 'KG Var';
 }
 
+function estimatePickOdd(pick, s, consensus) {
+  const odds = consensus?.odds || {};
+  const p = normalizePick(pick);
+  if (p === 'MS 1' && odds.homeOdd) return +odds.homeOdd;
+  if (p === 'MS X' && odds.drawOdd) return +odds.drawOdd;
+  if (p === 'MS 2' && odds.awayOdd) return +odds.awayOdd;
+  if (p === '2.5 ÜST' && odds.over25) return +odds.over25;
+  if (p === '2.5 ALT' && odds.under25) return +odds.under25;
+  if (p === '1.5 ÜST') return consensus?.heavyHome ? 1.15 : 1.32;
+  if (p === 'KG Var') return clamp(+(100 / Math.max(s.pBtts, 18)).toFixed(2), 1.45, 2.65);
+  if (p === 'KG Yok') return clamp(+(100 / Math.max(s.pNoBtts, 18)).toFixed(2), 1.42, 2.75);
+  if (p.startsWith('Korner')) return 1.72;
+  if (p.startsWith('Kart')) return 1.76;
+  if (p.startsWith('Ofsayt')) return 1.82;
+  return 1.65;
+}
+
 function scoreMatchesPick(pick, h, a) {
   const p = normalizePick(pick);
   const tot = h + a;
@@ -177,7 +195,10 @@ async function fetchStatsHub(fix, ctx) {
     const d = await res.json();
     if (!d?.normal) return null;
     let pick = normalizePick(d.normal);
-    if (ctx.heavyHome && pick === 'MS 1') pick = ctx.ranked[0]?.pick || '2.5 ÜST';
+    const odd = estimatePickOdd(pick, ctx.s, ctx.consensus);
+    if ((ctx.heavyHome && pick === 'MS 1') || odd < MIN_ODD) {
+      pick = ctx.allowedForMatch[0] || ctx.ranked[0]?.pick || 'KG Var';
+    }
     const aligned = alignScoreToPick(pick, d.score_home, d.score_away, ctx.s.scoreGrid, ctx.s.lH, ctx.s.lA, ctx.s.prof.pace, ctx.heavyHome, ctx.hS, ctx.aS);
     return {
       auto_normal: pick,
@@ -209,15 +230,7 @@ async function fetchApiConsensus(fixtureId) {
           : winner
             ? (Number(pct.home?.replace('%', '') || 0) >= Number(pct.away?.replace('%', '') || 0) ? 'MS 1' : 'MS 2')
             : null;
-    return {
-      source: 'api-predictions',
-      pick,
-      pctHome: pct.home || '-',
-      pctDraw: pct.draw || '-',
-      pctAway: pct.away || '-',
-      underOver: underOver || '-',
-      advice: String(p.advice || '').slice(0, 110)
-    };
+    return { source: 'api-predictions', pick };
   } catch { return null; }
 }
 
@@ -289,14 +302,12 @@ async function fetchOddsConsensusMap(leagueId) {
 
       const heavyHome = (!homeOdd && awayOdd && awayOdd >= 8.5) || (homeOdd && awayOdd && awayOdd / homeOdd >= 6.5);
       let marketPick = null;
-      if (heavyHome) marketPick = '2.5 ÜST';
-      else if (over25 && over25 <= 1.72) marketPick = '2.5 ÜST';
-      else if (under25 && under25 <= 1.76) marketPick = '2.5 ALT';
-      else if (homeOdd && awayOdd) {
-        if (homeOdd < awayOdd && homeOdd <= 1.85) marketPick = 'MS 1';
-        else if (awayOdd < homeOdd && awayOdd <= 1.95) marketPick = 'MS 2';
-        else if (drawOdd && drawOdd <= 3.25) marketPick = 'MS X';
-      }
+      if (over25 && over25 >= MIN_ODD && over25 <= 1.85) marketPick = '2.5 ÜST';
+      else if (under25 && under25 >= MIN_ODD && under25 <= 1.90) marketPick = '2.5 ALT';
+      else if (homeOdd && homeOdd >= MIN_ODD && homeOdd <= 1.95) marketPick = 'MS 1';
+      else if (awayOdd && awayOdd >= MIN_ODD && awayOdd <= 2.05) marketPick = 'MS 2';
+      else if (drawOdd && drawOdd >= MIN_ODD && drawOdd <= 3.40) marketPick = 'MS X';
+
       map.set(`${ev.home_team}__${ev.away_team}`, {
         source: 'odds-api',
         pick: marketPick,
@@ -413,28 +424,39 @@ async function callGeminiModel(model, body, key) {
   } finally { clearTimeout(timer); }
 }
 
+function getEligiblePicks(s, consensus) {
+  const isHeavy = Boolean(consensus?.heavyHome);
+  const base = s.hasRealStats
+    ? VALID_PICKS
+    : VALID_PICKS.filter((p) => !p.includes('Korner') && !p.includes('Kart') && !p.includes('Ofsayt'));
+  const filtered = base.filter((p) => {
+    if (p === '1.5 ÜST') return false;
+    if (isHeavy && p === 'MS 1') return false;
+    return estimatePickOdd(p, s, consensus) >= MIN_ODD;
+  });
+  return filtered.length ? filtered : ['KG Var', '2.5 ALT', 'MS X'];
+}
+
 function rankDataDrivenCandidates(s, consensus) {
   const isHeavy = Boolean(consensus?.heavyHome);
-  const list = [
-    { pick: 'MS 1', score: isHeavy ? -999 : (s.p1 + (consensus?.pick === 'MS 1' ? 12 : 0)) },
+  const eligible = new Set(getEligiblePicks(s, consensus));
+  const rawList = [
+    { pick: 'MS 1', score: s.p1 + (consensus?.pick === 'MS 1' ? 12 : 0) },
     { pick: 'MS 2', score: s.p2 + (consensus?.pick === 'MS 2' ? 12 : 0) },
     { pick: 'MS X', score: s.pX + (consensus?.pick === 'MS X' ? 12 : 0) },
-    { pick: '2.5 ÜST', score: s.pO25 + (isHeavy ? 22 : 0) + (consensus?.pick === '2.5 ÜST' ? 10 : 0) },
+    { pick: '2.5 ÜST', score: s.pO25 + (isHeavy ? 18 : 0) + (consensus?.pick === '2.5 ÜST' ? 10 : 0) },
     { pick: '2.5 ALT', score: s.pU25 + (consensus?.pick === '2.5 ALT' ? 10 : 0) },
-    { pick: 'KG Var', score: s.pBtts },
-    { pick: 'KG Yok', score: s.pNoBtts + (isHeavy ? 10 : 0) }
+    { pick: 'KG Var', score: s.pBtts + (isHeavy ? 10 : 0) },
+    { pick: 'KG Yok', score: s.pNoBtts + (isHeavy ? 12 : 0) },
+    { pick: 'Korner 9.5 ÜST', score: clamp(50 + (s.estCorners - 9.5) * 8 + (isHeavy ? 14 : 0), 35, 90) },
+    { pick: 'Korner 9.5 ALT', score: clamp(50 + (9.5 - s.estCorners) * 8, 35, 82) },
+    { pick: 'Kart 4.5 ÜST', score: clamp(50 + (s.estCards - 4.5) * 10, 35, 82) },
+    { pick: 'Kart 4.5 ALT', score: clamp(50 + (4.5 - s.estCards) * 10 + (isHeavy ? 8 : 0), 35, 84) },
+    { pick: 'Ofsayt 3.5 ÜST', score: clamp(50 + (s.estOffsides - 3.5) * 11 + (isHeavy ? 12 : 0), 35, 88) },
+    { pick: 'Ofsayt 3.5 ALT', score: clamp(50 + (3.5 - s.estOffsides) * 11, 35, 82) }
   ];
-  if (s.hasRealStats) {
-    list.push(
-      { pick: 'Korner 9.5 ÜST', score: clamp(50 + (s.estCorners - 9.5) * 8 + (isHeavy ? 14 : 0), 35, 90) },
-      { pick: 'Korner 9.5 ALT', score: clamp(50 + (9.5 - s.estCorners) * 8, 35, 82) },
-      { pick: 'Kart 4.5 ÜST', score: clamp(50 + (s.estCards - 4.5) * 10, 35, 82) },
-      { pick: 'Kart 4.5 ALT', score: clamp(50 + (4.5 - s.estCards) * 10 + (isHeavy ? 8 : 0), 35, 84) },
-      { pick: 'Ofsayt 3.5 ÜST', score: clamp(50 + (s.estOffsides - 3.5) * 11 + (isHeavy ? 12 : 0), 35, 88) },
-      { pick: 'Ofsayt 3.5 ALT', score: clamp(50 + (3.5 - s.estOffsides) * 11, 35, 82) }
-    );
-  }
-  return list.filter((x) => x.score > -500).sort((a, b) => b.score - a.score);
+  const filtered = rawList.filter((x) => eligible.has(x.pick)).sort((a, b) => b.score - a.score);
+  return filtered.length ? filtered : [{ pick: 'KG Var', score: 65 }];
 }
 
 function buildFallbackEditorialNote(fix, pick, s, hS, aS, consensus) {
@@ -443,49 +465,42 @@ function buildFallbackEditorialNote(fix, pick, s, hS, aS, consensus) {
   const hGa = hS.ga.toFixed(1), aGa = aS.ga.toFixed(1);
   const hForm = hS.formStr ? ` (${hS.formStr})` : '';
   const aForm = aS.formStr ? ` (${aS.formStr})` : '';
+  const odd = estimatePickOdd(pick, s, consensus).toFixed(2);
 
   if (consensus?.heavyHome) {
-    return `${h} tarafının galibiyeti piyasa tarafından zaten kesin gözüyle fiyatlanmış durumda; bu yüzden düz taraf yerine ${pick} çizgisi daha mantıklı. ${h} iç sahada ${hAvg} gol üretirken ${a} savunması ${aGa} gol yeme ortalamasıyla baskıyı uzun süre tutamayabilir.`;
+    return `${h} galibiyeti piyasa tarafından zaten düşük orana çekilmiş durumda; bu yüzden 1.40 üstü değer arayan bültende ${pick} (~${odd} oran) tercih ediliyor. ${h} iç sahada ${hAvg} gol üretirken ${a} savunması ${aGa} gol yeme ortalamasıyla oyunun yönünü belirleyecek.`;
   }
   if (pick.includes('Korner')) {
-    return `${h}${hForm} ve ${a}${aForm} eşleşmesinde kanat yükü ve duran toplar öne çıkıyor; son maçların korner ortalaması ${s.estCorners} bandında. ${h} iç sahada ${hAvg} gol üretirken ${pick} çizgisi maç temposuna uyuyor.`;
+    return `${h}${hForm} ve ${a}${aForm} maçında kenar trafiği ve duran toplar öne çıkıyor; 1.40 üstü barajını aşan ${pick} (~${odd} oran) son haftaların korner temposuna uyuyor.`;
   }
   if (pick.includes('Kart')) {
-    return `Orta saha sertliği ve ikili mücadele temposu hakem kararlarını belirleyecek; son maçlardaki kart ortalaması ${s.estCards} seviyesinde. ${a} deplasmanda ${aGa} gol yerken oyunun kopmaması ${pick} seçimini destekliyor.`;
+    return `Orta saha sertliği ve ikili mücadele temposu hakem kararlarını öne çıkarıyor; ${pick} (~${odd} oran) seçeneği mevcut dengeye göre değer taşıyor.`;
   }
   if (pick.includes('Ofsayt')) {
-    return `${h} ön alan baskısı ile ${a} savunma çizgisinin yerleşimi arasında ofsayt temposu ${s.estOffsides} civarına oturuyor. Arkaya sarkmaların artacağı dakikalarda ${pick} değeri koruyor.`;
+    return `${h} ön alan baskısı ile ${a} savunma çizgisinin zamanlaması arasında ${pick} (~${odd} oran) çizgisi maç temposuna uygun duruyor.`;
   }
   if (pick === '2.5 ALT') {
-    return `${h} iç sahada ${hGa} gol yerken ${a}${aForm} deplasmanda ${aAvg} gol ortalamasında kalıyor; iki takımın da ilk yarıda riski sınırlı tutması beklenir. Kilidin geç açılması düşük skorlu bir senaryo doğuruyor.`;
+    return `${h} iç sahada ${hGa} gol yerken ${a}${aForm} deplasmanda ${aAvg} gol ortalamasında kalıyor; 1.40 üstü bandındaki ${pick} (~${odd} oran) temkinli başlangıçta mantıklı.`;
   }
   if (pick === 'KG Yok') {
-    return `${h} savunmasının iç sahada ${hGa} gol yemesi ve ${a} hücumunun ${aAvg} ortalamada kalması tek taraflı bir skor ihtimalini güçlendiriyor. Eşleşmede en az bir ekibin skora ulaşamaması öne çıkıyor.`;
+    return `${h} savunmasının iç sahada ${hGa} gol yemesi ve ${a} hücumunun ${aAvg} ortalamada kalması tek taraflı senaryoyu güçlendiriyor; ${pick} (~${odd} oran) öne çıkıyor.`;
   }
-  return `${h}${hForm} iç sahada ${hAvg} gol üretirken ${a}${aForm} deplasmanda ${aGa} gol yeme ortalamasıyla sahaya çıkıyor. Hücum verimliliği ve geçiş hızının belirleyeceği maçta ${pick} ana tercih olarak öne çıkıyor.`;
+  return `${h}${hForm} iç sahada ${hAvg} gol üretirken ${a}${aForm} deplasmanda ${aGa} gol yeme ortalamasıyla sahaya çıkıyor; 1.40 üstü hedefinde ${pick} (~${odd} oran) tercih ediliyor.`;
 }
 
-async function analyzeWithConsensusAndGemini(fix, s, hS, aS, consensus, pickCounts) {
+async function analyzeWithConsensusAndGemini(fix, s, hS, aS, consensus, pickCounts, allowedForMatch) {
   const key = String(GEMINI_API_KEY || '').trim();
   if (!key) return null;
-
   const ranked = rankDataDrivenCandidates(s, consensus);
-  const baseAllowed = s.hasRealStats
-    ? VALID_PICKS
-    : VALID_PICKS.filter((p) => !p.includes('Korner') && !p.includes('Kart') && !p.includes('Ofsayt'));
-  const allowedForMatch = consensus?.heavyHome
-    ? baseAllowed.filter((p) => p !== 'MS 1')
-    : baseAllowed;
 
   const prompt = [
     'Sen deneyimli bir futbol köşe yazarısın. ASLA "xG", "Poisson", "model", "algoritma", "olasılık" veya "konsensüs" kelimelerini kullanma.',
-    'Takım formunu, iç saha/deplasman gol-yeme ortalamalarını, piyasa favoriliğini ve son maçlardaki korner/kart/ofsayt temposunu anlatan doğal, akıcı ve 2-3 cümlelik (180-340 karakter) Türkçe analiz yaz.',
+    'Sadece 1.40 ve üzeri orana sahip seçimlere odaklan; takım formunu, iç saha/deplasman gol-yeme ortalamalarını ve piyasa değerini anlatan 2-3 cümlelik (180-340 karakter) Türkçe analiz yaz.',
     `Maç: ${fix.teams.home.name} vs ${fix.teams.away.name} (${fix.league.country}: ${fix.league.name})`,
     `Ev Sahibi: form ${hS.formStr || Math.round(hS.form * 100) + '%'}, gol ${hS.gf.toFixed(1)}, yediği ${hS.ga.toFixed(1)}`,
     `Deplasman: form ${aS.formStr || Math.round(aS.form * 100) + '%'}, gol ${aS.gf.toFixed(1)}, yediği ${aS.ga.toFixed(1)}`,
-    `Son maç ortalamaları (gerçek=${s.hasRealStats}): korner ${s.estCorners}, kart ${s.estCards}, ofsayt ${s.estOffsides}`,
-    `Piyasa notu: ${consensus?.heavyHome ? `${fix.teams.home.name} ezici favori (MS 1 yerine yan piyasa seç; skor 3-0, 4-0 veya 4-1 olabilir)` : (consensus?.pick || 'dengeli')}`,
-    `Öne çıkan aday: ${ranked[0].pick}`,
+    `Piyasa notu: ${consensus?.heavyHome ? `${fix.teams.home.name} ezici favori (MS 1 ve 1.40 altı seçimleri ele; skor 3-0, 4-0 veya 4-1 olabilir)` : (consensus?.pick || 'dengeli')}`,
+    `Öne çıkan 1.40+ aday: ${ranked[0].pick}`,
     `Kullanılabilir seçimler: ${allowedForMatch.join(', ')}`,
     'Sadece JSON döndür: {"normal":"...","score_home":0,"score_away":0,"confidence":70,"note":"..."}'
   ].join('\n');
@@ -503,7 +518,9 @@ async function analyzeWithConsensusAndGemini(fix, s, hS, aS, consensus, pickCoun
       if (!parsed?.normal) continue;
 
       let pick = normalizePick(parsed.normal);
-      if (!allowedForMatch.includes(pick)) pick = ranked[0].pick;
+      if (!allowedForMatch.includes(pick) || estimatePickOdd(pick, s, consensus) < MIN_ODD) {
+        pick = ranked[0].pick;
+      }
       if ((pickCounts.get(pick) || 0) >= 2) {
         const alt = ranked.find((r) => allowedForMatch.includes(r.pick) && (pickCounts.get(r.pick) || 0) < 2 && r.score >= ranked[0].score - 12);
         if (alt) pick = alt.pick;
@@ -540,17 +557,19 @@ async function buildPick(fix, cache, oddsCache, pickCounts) {
   const consensus = {
     api_predictions: apiPred,
     odds_market: oddsConsensus,
+    odds: oddsConsensus?.odds || {},
     heavyHome,
     pick: oddsConsensus?.pick || apiPred?.pick || null
   };
 
   const s = computePoissonSummary(hS, aS, hRec, aRec, fix.league.id);
+  const allowedForMatch = getEligiblePicks(s, consensus);
   const ranked = rankDataDrivenCandidates(s, consensus);
 
-  const hub = await fetchStatsHub(fix, { heavyHome, ranked, s, hS, aS, consensus });
+  const hub = await fetchStatsHub(fix, { heavyHome, ranked, allowedForMatch, s, hS, aS, consensus });
   if (hub) return hub;
 
-  const ai = await analyzeWithConsensusAndGemini(fix, s, hS, aS, consensus, pickCounts);
+  const ai = await analyzeWithConsensusAndGemini(fix, s, hS, aS, consensus, pickCounts, allowedForMatch);
   if (ai) {
     pickCounts.set(ai.auto_normal, (pickCounts.get(ai.auto_normal) || 0) + 1);
     console.log(`[AI+ED] ${fix.teams.home.name} - ${fix.teams.away.name} => ${ai.auto_normal} (${ai.auto_score_home}-${ai.auto_score_away})`);
