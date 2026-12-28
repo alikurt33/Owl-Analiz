@@ -1,121 +1,169 @@
 import { createClient } from '@supabase/supabase-js';
 
-const {
-  SUPABASE_URL,
-  SUPABASE_SERVICE_ROLE_KEY,
-  API_FOOTBALL_KEY,
-  STATSHUB_ENDPOINT,
-  STATSHUB_TOKEN
-} = process.env;
-
-if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !API_FOOTBALL_KEY) {
-  throw new Error('Eksik environment degiskeni var.');
-}
+const { SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, API_FOOTBALL_KEY, STATSHUB_ENDPOINT, STATSHUB_TOKEN } = process.env;
+if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !API_FOOTBALL_KEY) throw new Error('Eksik env.');
 
 const sb = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
-
+const ALLOWED_LEAGUES = new Set([203, 39, 88, 144, 61, 94, 135, 78, 140, 71, 40, 307]);
 const LOCK_STATUSES = new Set(['1H', 'HT', '2H', 'ET', 'BT', 'P', 'FT', 'AET', 'PEN', 'LIVE']);
 const DONE_STATUSES = new Set(['FT', 'AET', 'PEN']);
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 
-// 203: Super Lig, 39: EPL, 88: Eredivisie, 144: Pro League, 61: Ligue 1, 94: Primeira Liga,
-// 135: Serie A, 78: Bundesliga, 140: LaLiga, 71: Serie A (Brezilya), 40: Championship, 307: Saudi Pro League
-const ALLOWED_LEAGUE_IDS = new Set([203, 39, 88, 144, 61, 94, 135, 78, 140, 71, 40, 307]);
+const todayTR = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(new Date());
+const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+const poisson = (k, lam) => {
+  let r = Math.exp(-lam);
+  for (let i = 1; i <= k; i++) r *= lam / i;
+  return r;
+};
 
-function todayTR() {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(new Date());
-}
-
-function clamp(v, min, max) {
-  return Math.max(min, Math.min(max, v));
-}
-
-function poissonPmf(k, lambda) {
-  let res = Math.exp(-lambda);
-  for (let i = 1; i <= k; i++) res *= lambda / i;
-  return res;
-}
-
-function evaluateWon(normalPick, homeGoals, awayGoals) {
-  if (homeGoals === null || awayGoals === null) return false;
-  const pick = String(normalPick || '').toUpperCase();
-  const total = homeGoals + awayGoals;
-  const btts = homeGoals > 0 && awayGoals > 0;
-
-  if (pick.includes('KG VAR') || pick.includes('BTTS')) return btts;
-  if (pick.includes('KG YOK')) return !btts;
-  if (pick.includes('2.5 ÜST') || pick.includes('2.5 UST')) return total >= 3;
-  if (pick.includes('1.5 ÜST') || pick.includes('1.5 UST')) return total >= 2;
-  if (pick.includes('MS 1')) return homeGoals > awayGoals;
-  if (pick.includes('MS X')) return homeGoals === awayGoals;
-  if (pick.includes('MS 2')) return awayGoals > homeGoals;
+function isWon(pick, h, a) {
+  if (h == null || a == null) return false;
+  const p = String(pick || '').toUpperCase();
+  const tot = h + a;
+  if (p.includes('KG VAR') || p.includes('BTTS')) return h > 0 && a > 0;
+  if (p.includes('2.5 ÜST') || p.includes('2.5 UST')) return tot >= 3;
+  if (p.includes('1.5 ÜST') || p.includes('1.5 UST')) return tot >= 2;
+  if (p.includes('MS 1')) return h > a;
+  if (p.includes('MS X')) return h === a;
+  if (p.includes('MS 2')) return a > h;
   return false;
 }
 
-async function fetchStatsHubOverride(fix) {
+async function fetchStatsHub(fix) {
   if (!STATSHUB_ENDPOINT) return null;
   try {
-    const url = new URL(STATSHUB_ENDPOINT);
-    url.searchParams.set('fixture_id', String(fix.fixture.id));
-    url.searchParams.set('league_id', String(fix.league.id || ''));
-    url.searchParams.set('home', fix.teams.home.name);
-    url.searchParams.set('away', fix.teams.away.name);
-
-    const headers = { Accept: 'application/json' };
-    if (STATSHUB_TOKEN) headers.Authorization = `Bearer ${STATSHUB_TOKEN}`;
-
-    const res = await fetch(url.toString(), { headers });
+    const u = new URL(STATSHUB_ENDPOINT);
+    u.searchParams.set('fixture_id', String(fix.fixture.id));
+    u.searchParams.set('league_id', String(fix.league.id || ''));
+    u.searchParams.set('home', fix.teams.home.name);
+    u.searchParams.set('away', fix.teams.away.name);
+    const headers = STATSHUB_TOKEN ? { Authorization: `Bearer ${STATSHUB_TOKEN}` } : {};
+    const res = await fetch(u, { headers });
     if (!res.ok) return null;
-    const data = await res.json();
-    if (!data || typeof data.normal !== 'string') return null;
-
+    const d = await res.json();
+    if (!d?.normal) return null;
     return {
-      auto_normal: data.normal,
-      auto_score_home: Number.isFinite(Number(data.score_home)) ? Number(data.score_home) : 1,
-      auto_score_away: Number.isFinite(Number(data.score_away)) ? Number(data.score_away) : 1,
-      auto_confidence: clamp(Number(data.confidence) || 65, 52, 88),
-      auto_note: String(data.note || `StatsHub: ${fix.teams.home.name} - ${fix.teams.away.name}`).slice(0, 220)
+      auto_normal: String(d.normal),
+      auto_score_home: Number.isFinite(+d.score_home) ? +d.score_home : 1,
+      auto_score_away: Number.isFinite(+d.score_away) ? +d.score_away : 1,
+      auto_confidence: clamp(+d.confidence || 65, 52, 88),
+      auto_note: String(d.note || `StatsHub: ${fix.teams.home.name} - ${fix.teams.away.name}`).slice(0, 220)
     };
-  } catch {
-    return null;
-  }
+  } catch { return null; }
 }
 
-async function fetchTeamGoalRates(teamId, leagueId, season, isHome, cache) {
+async function getRates(teamId, leagueId, season, isHome, cache) {
   const key = `${teamId}:${leagueId}:${season}:${isHome ? 'H' : 'A'}`;
   if (cache.has(key)) return cache.get(key);
-
   const hash = Math.abs((teamId * 31 + leagueId * 17) % 97) / 97;
   const fallback = {
     gf: isHome ? 1.15 + hash * 0.75 : 0.95 + hash * 0.65,
     ga: isHome ? 0.95 + (1 - hash) * 0.65 : 1.15 + (1 - hash) * 0.75,
-    formRate: 0.4 + hash * 0.35
+    form: 0.4 + hash * 0.35
   };
-
   try {
-    const url = `https://v3.football.api-sports.io/teams/statistics?team=${teamId}&league=${leagueId}&season=${season}`;
-    const res = await fetch(url, { headers: { 'x-apisports-key': API_FOOTBALL_KEY } });
-    if (!res.ok) {
-      cache.set(key, fallback);
-      return fallback;
-    }
-    const json = await res.json();
-    const r = json?.response;
-    if (!r || !r.fixtures?.played) {
-      cache.set(key, fallback);
-      return fallback;
-    }
-
+    const res = await fetch(`https://v3.football.api-sports.io/teams/statistics?team=${teamId}&league=${leagueId}&season=${season}`, {
+      headers: { 'x-apisports-key': API_FOOTBALL_KEY }
+    });
+    const r = res.ok ? (await res.json())?.response : null;
     const side = isHome ? 'home' : 'away';
-    const played = Number(r.fixtures.played[side] || 0);
-    const gfTotal = Number(r.goals?.['for']?.total?.[side] || 0);
-    const gaTotal = Number(r.goals?.against?.total?.[side] || 0);
+    const played = Number(r?.fixtures?.played?.[side] || 0);
+    if (!played) return cache.set(key, fallback), fallback;
+    const gf = clamp(Number(r.goals?.for?.total?.[side] || 0) / played, 0.35, 3.2);
+    const ga = clamp(Number(r.goals?.against?.total?.[side] || 0) / played, 0.35, 3.0);
     const formStr = String(r.form || '').slice(-5);
-    const pts = [...formStr].reduce((acc, ch) => acc + (ch === 'W' ? 3 : ch === 'D' ? 1 : 0), 0);
+    const pts = [...formStr].reduce((s, c) => s + (c === 'W' ? 3 : c === 'D' ? 1 : 0), 0);
+    const rate = { gf, ga, form: formStr.length ? pts / (formStr.length * 3) : fallback.form };
+    return cache.set(key, rate), rate;
+  } catch { return cache.set(key, fallback), fallback; }
+}
 
-    const rate = {
-      gf: played > 0 ? clamp(gfTotal / played, 0.35, 3.2) : fallback.gf,
-      ga: played > 0 ? clamp(gaTotal / played, 0.35, 3.0) : fallback.ga,
-      formRate: formStr.length > 0 ? pts / (formStr.length * 3) : fallback.formRate
-    };
-    cache.
+async function buildPick(fix, cache) {
+  const hub = await fetchStatsHub(fix);
+  if (hub) return hub;
+  const season = fix.league.season || new Date().getUTCFullYear();
+  const [hS, aS] = await Promise.all([
+    getRates(fix.teams.home.id, fix.league.id, season, true, cache),
+    getRates(fix.teams.away.id, fix.league.id, season, false, cache)
+  ]);
+  const lH = clamp((hS.gf * 0.6 + aS.ga * 0.4) * 1.06, 0.45, 3.1);
+  const lA = clamp((aS.gf * 0.6 + hS.ga * 0.4) * 0.94, 0.35, 2.8);
+  let p1 = 0, pX = 0, p2 = 0, pO25 = 0, pBtts = 0, best = { h: 1, a: 1, p: -1 };
+  for (let h = 0; h <= 5; h++) {
+    const ph = poisson(h, lH);
+    for (let a = 0; a <= 5; a++) {
+      const p = ph * poisson(a, lA);
+      if (h > a) p1 += p; else if (h === a) pX += p; else p2 += p;
+      if (h + a >= 3) pO25 += p;
+      if (h >= 1 && a >= 1) pBtts += p;
+      if (p > best.p) best = { h, a, p };
+    }
+  }
+  const top = [{ l: 'MS 1', p: p1 }, { l: 'MS 2', p: p2 }, { l: '2.5 ÜST', p: pO25 }, { l: 'KG Var', p: pBtts }, { l: 'MS X', p: pX }].sort((x, y) => y.p - x.p)[0];
+  return {
+    auto_normal: top.l,
+    auto_score_home: best.h,
+    auto_score_away: best.a,
+    auto_confidence: clamp(Math.round(top.p * 100 + (hS.form - aS.form) * 8), 54, 84),
+    auto_note: `xG ${lH.toFixed(1)}-${lA.toFixed(1)} | Form ${Math.round(hS.form * 100)}%-${Math.round(aS.form * 100)}%`
+  };
+}
+
+async function run() {
+  const now = Date.now(), nowIso = new Date(now).toISOString();
+  const res = await fetch(`https://v3.football.api-sports.io/fixtures?date=${todayTR()}&timezone=Europe/Istanbul`, {
+    headers: { 'x-apisports-key': API_FOOTBALL_KEY }
+  });
+  if (!res.ok) throw new Error(`API-Football HTTP ${res.status}`);
+  const all = (await res.json()).response || [];
+  const fixtures = all.filter((f) => ALLOWED_LEAGUES.has(Number(f.league?.id)));
+  const cache = new Map(), delIds = [];
+
+  for (const fix of fixtures) {
+    const extId = String(fix.fixture.id);
+    const shortStatus = fix.fixture.status?.short || 'NS';
+    const done = DONE_STATUSES.has(shortStatus);
+    const hG = fix.goals.home, aG = fix.goals.away;
+    const score = hG != null && aG != null ? `${hG} - ${aG}` : null;
+    const league = fix.league.country ? `${fix.league.country}: ${fix.league.name}` : fix.league.name;
+
+    const { data: ex } = await sb.from('matches').select('id,is_manual,status,manual_normal,auto_normal,won_expires_at').eq('external_id', extId).maybeSingle();
+    const pick = ex?.is_manual ? null : await buildPick(fix, cache);
+    const activePick = ex?.is_manual && ex?.manual_normal ? ex.manual_normal : (pick?.auto_normal || ex?.auto_normal || 'KG Var');
+
+    let status = ex?.status || 'pending';
+    let wonExp = ex?.won_expires_at || null;
+    if (done) {
+      const won = isWon(activePick, hG, aG);
+      status = won ? 'won' : 'lost';
+      if (won && !wonExp) wonExp = new Date(now + ONE_DAY_MS).toISOString();
+      await sb.from('settlement_ledger').upsert({
+        external_id: extId, league, home_team: fix.teams.home.name, away_team: fix.teams.away.name,
+        pick: activePick, source: ex?.is_manual ? 'editor' : 'model', actual_score: score,
+        status, settled_at: nowIso, match_time: fix.fixture.date
+      }, { onConflict: 'external_id' });
+    }
+
+    const { data: up, error } = await sb.from('matches').upsert({
+      external_id: extId, league, league_id: fix.league.id,
+      home_team: fix.teams.home.name, away_team: fix.teams.away.name,
+      home_code: fix.teams.home.name.slice(0, 3).toUpperCase(), away_code: fix.teams.away.name.slice(0, 3).toUpperCase(),
+      match_time: fix.fixture.date, match_status: shortStatus, prediction_locked: LOCK_STATUSES.has(shortStatus),
+      actual_score: score, status, won_expires_at: wonExp, ...(pick || {})
+    }, { onConflict: 'external_id' }).select('id,status').single();
+
+    if (!error && done && up.status === 'lost') delIds.push(up.id);
+  }
+
+  const { data: exp } = await sb.from('matches').select('id').eq('status', 'won').not('won_expires_at', 'is', null).lte('won_expires_at', nowIso);
+  for (const r of exp || []) delIds.push(r.id);
+  const uniq = [...new Set(delIds)];
+  if (uniq.length) {
+    await sb.from('comments').delete().in('match_id', uniq);
+    await sb.from('matches').delete().in('id', uniq);
+  }
+  console.log(`Tamam: ${all.length} -> ${fixtures.length} mac, silinen: ${uniq.length}`);
+}
+
+run().catch((e) => { console.error(e); process.exit(1); });
