@@ -57,8 +57,8 @@ async function fetchStatsHub(fix) {
       auto_normal: String(d.normal),
       auto_score_home: Number.isFinite(+d.score_home) ? +d.score_home : 1,
       auto_score_away: Number.isFinite(+d.score_away) ? +d.score_away : 1,
-      auto_confidence: clamp(+d.confidence || 65, 52, 88),
-      auto_note: String(d.note || `StatsHub: ${fix.teams.home.name} - ${fix.teams.away.name}`).slice(0, 220)
+      auto_confidence: clamp(+d.confidence || 65, 55, 88),
+      auto_note: String(d.note || `StatsHub: ${fix.teams.home.name} - ${fix.teams.away.name}`).slice(0, 200)
     };
   } catch { return null; }
 }
@@ -70,8 +70,7 @@ async function getRates(teamId, leagueId, season, isHome, cache) {
   const fallback = {
     gf: isHome ? 1.05 + hash * 1.15 : 0.75 + hash * 1.05,
     ga: isHome ? 0.70 + (1 - hash) * 0.95 : 0.95 + (1 - hash) * 1.15,
-    form: 0.32 + hash * 0.52,
-    source: 'fallback'
+    form: 0.32 + hash * 0.52
   };
   try {
     const res = await fetch(`https://v3.football.api-sports.io/teams/statistics?team=${teamId}&league=${leagueId}&season=${season}`, {
@@ -85,46 +84,77 @@ async function getRates(teamId, leagueId, season, isHome, cache) {
     const ga = clamp(Number(r.goals?.against?.total?.[side] || 0) / played, 0.3, 3.2);
     const formStr = String(r.form || '').slice(-5);
     const pts = [...formStr].reduce((s, c) => s + (c === 'W' ? 3 : c === 'D' ? 1 : 0), 0);
-    const rate = { gf, ga, form: formStr.length ? pts / (formStr.length * 3) : fallback.form, source: 'api' };
+    const rate = { gf, ga, form: formStr.length ? pts / (formStr.length * 3) : fallback.form };
     return cache.set(key, rate), rate;
   } catch { return cache.set(key, fallback), fallback; }
 }
 
-async function refineWithAI(fix, draft, lH, lA, hS, aS) {
-  if (!GEMINI_API_KEY) return draft;
-  try {
-    const prompt = [
-      `Mac: ${fix.teams.home.name} vs ${fix.teams.away.name} (${fix.league.name})`,
-      `Model xG: ${lH.toFixed(2)} - ${lA.toFixed(2)}, Form: ${Math.round(hS.form * 100)}% - ${Math.round(aS.form * 100)}%`,
-      `Olasiliklar: MS1=${draft.probs.p1}%, MSX=${draft.probs.pX}%, MS2=${draft.probs.p2}%, 2.5Ust=${draft.probs.pO25}%, KGVar=${draft.probs.pBtts}%`,
-      `Sadece JSON don: {"normal":"MS 1|MS 2|MS X|2.5 ÜST|1.5 ÜST|KG Var","score_home":0,"score_away":0,"confidence":65,"note":"kisa gerekce"}`
-    ].join('\n');
+function computePoissonSummary(hS, aS) {
+  const lH = clamp((hS.gf * 0.58 + aS.ga * 0.42) * (1.05 + (hS.form - 0.5) * 0.18), 0.4, 3.3);
+  const lA = clamp((aS.gf * 0.58 + hS.ga * 0.42) * (0.95 + (aS.form - 0.5) * 0.18), 0.3, 3.0);
+  let p1 = 0, pX = 0, p2 = 0, pO25 = 0, pBtts = 0, best = { h: 1, a: 1, p: -1 };
+  for (let h = 0; h <= 5; h++) {
+    const ph = poisson(h, lH);
+    for (let a = 0; a <= 5; a++) {
+      const p = ph * poisson(a, lA);
+      if (h > a) p1 += p; else if (h === a) pX += p; else p2 += p;
+      if (h + a >= 3) pO25 += p;
+      if (h >= 1 && a >= 1) pBtts += p;
+      if (p > best.p) best = { h, a, p };
+    }
+  }
+  return {
+    lH, lA, best,
+    p1: Math.round(p1 * 100),
+    pX: Math.round(pX * 100),
+    p2: Math.round(p2 * 100),
+    pO25: Math.round(pO25 * 100),
+    pBtts: Math.round(pBtts * 100)
+  };
+}
 
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${GEMINI_API_KEY}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { responseMimeType: 'application/json' }
-        })
-      }
-    );
-    if (!res.ok) return draft;
-    const data = await res.json();
-    const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-    const parsed = raw ? JSON.parse(raw) : null;
-    if (!parsed?.normal) return draft;
+async function analyzeWithGemini(fix, s, hS, aS) {
+  if (!GEMINI_API_KEY) return null;
+  const prompt = [
+    'Sen Owl Analiz futbol analistisin. Verilen maçı kendi içinde analiz et ve tek bir net tahmin + skor + güven + kısa Türkçe yorum üret.',
+    `Maç: ${fix.teams.home.name} vs ${fix.teams.away.name} (${fix.league.country}: ${fix.league.name})`,
+    `İç saha/deplasman xG: ${s.lH.toFixed(2)} - ${s.lA.toFixed(2)}`,
+    `Son 5 maç form: ${Math.round(hS.form * 100)}% - ${Math.round(aS.form * 100)}%`,
+    `Poisson olasılıkları: MS 1 %${s.p1}, MS X %${s.pX}, MS 2 %${s.p2}, 2.5 ÜST %${s.pO25}, KG Var %${s.pBtts}`,
+    'Kurallar: Sadece geçerli JSON döndür. "normal" şu değerlerden biri olsun: "MS 1", "MS 2", "MS X", "2.5 ÜST", "1.5 ÜST", "KG Var". "note" en fazla 150 karakter, klişesiz ve maçın dinamiğine özel Türkçe yorum olsun.',
+    '{"normal":"...","score_home":0,"score_away":0,"confidence":68,"note":"..."}'
+  ].join('\n');
 
-    return {
-      auto_normal: String(parsed.normal).slice(0, 24),
-      auto_score_home: clamp(Number(parsed.score_home ?? draft.auto_score_home), 0, 5),
-      auto_score_away: clamp(Number(parsed.score_away ?? draft.auto_score_away), 0, 5),
-      auto_confidence: clamp(Number(parsed.confidence ?? draft.auto_confidence), 55, 88),
-      auto_note: String(parsed.note || draft.auto_note).slice(0, 200)
-    };
-  } catch { return draft; }
+  const models = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+  for (const model of models) {
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_API_KEY}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: { responseMimeType: 'application/json', temperature: 0.7 }
+          })
+        }
+      );
+      if (!res.ok) continue;
+      const data = await res.json();
+      const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (!raw) continue;
+      const parsed = JSON.parse(raw);
+      if (!parsed?.normal) continue;
+      return {
+        auto_normal: String(parsed.normal).trim().slice(0, 24),
+        auto_score_home: clamp(Number(parsed.score_home ?? s.best.h), 0, 5),
+        auto_score_away: clamp(Number(parsed.score_away ?? s.best.a), 0, 5),
+        auto_confidence: clamp(Number(parsed.confidence ?? 66), 55, 88),
+        auto_note: String(parsed.note || '').trim().slice(0, 180)
+      };
+    } catch { /* sonraki modele geç */ }
+  }
+  return null;
 }
 
 async function buildPick(fix, cache) {
@@ -137,59 +167,22 @@ async function buildPick(fix, cache) {
     getRates(fix.teams.away.id, fix.league.id, season, false, cache)
   ]);
 
-  const lH = clamp((hS.gf * 0.58 + aS.ga * 0.42) * (1.05 + (hS.form - 0.5) * 0.18), 0.4, 3.3);
-  const lA = clamp((aS.gf * 0.58 + hS.ga * 0.42) * (0.95 + (aS.form - 0.5) * 0.18), 0.3, 3.0);
+  const s = computePoissonSummary(hS, aS);
+  const ai = await analyzeWithGemini(fix, s, hS, aS);
 
-  let p1 = 0, pX = 0, p2 = 0, pO25 = 0, pO15 = 0, pBtts = 0;
-  const scoreGrid = [];
-  for (let h = 0; h <= 5; h++) {
-    const ph = poisson(h, lH);
-    for (let a = 0; a <= 5; a++) {
-      const p = ph * poisson(a, lA);
-      if (h > a) p1 += p; else if (h === a) pX += p; else p2 += p;
-      if (h + a >= 3) pO25 += p;
-      if (h + a >= 2) pO15 += p;
-      if (h >= 1 && a >= 1) pBtts += p;
-      scoreGrid.push({ h, a, p });
-    }
+  if (ai) {
+    console.log(`[AI] ${fix.teams.home.name} - ${fix.teams.away.name} => ${ai.auto_normal} (${ai.auto_score_home}-${ai.auto_score_away})`);
+    return ai;
   }
-  scoreGrid.sort((x, y) => y.p - x.p);
 
-  const edge1 = p1 - Math.max(pX, p2);
-  const edge2 = p2 - Math.max(pX, p1);
-  const marketPool = [
-    { l: 'MS 1', p: p1 + (edge1 > 0.12 ? 0.08 : 0) },
-    { l: 'MS 2', p: p2 + (edge2 > 0.12 ? 0.08 : 0) },
-    { l: '2.5 ÜST', p: pO25 * (lH + lA > 2.85 ? 1.12 : 0.95) },
-    { l: '1.5 ÜST', p: pO15 * (lH + lA < 2.1 ? 1.05 : 0.85) },
-    { l: 'KG Var', p: pBtts * (Math.abs(lH - lA) < 0.45 ? 1.05 : 0.88) },
-    { l: 'MS X', p: pX * (Math.abs(p1 - p2) < 0.08 ? 1.15 : 0.85) }
-  ].sort((x, y) => y.p - x.p);
-
-  const top = marketPool[0];
-  const best = scoreGrid[0];
-  const draft = {
-    auto_normal: top.l,
-    auto_score_home: best.h,
-    auto_score_away: best.a,
-    auto_confidence: clamp(Math.round(clamp(top.p, 0.45, 0.84) * 100), 55, 86),
-    auto_note: `xG ${lH.toFixed(2)}-${lA.toFixed(2)} | Form ${Math.round(hS.form * 100)}%-${Math.round(aS.form * 100)}%`,
-    probs: {
-      p1: Math.round(p1 * 100),
-      pX: Math.round(pX * 100),
-      p2: Math.round(p2 * 100),
-      pO25: Math.round(pO25 * 100),
-      pBtts: Math.round(pBtts * 100)
-    }
-  };
-
-  const refined = await refineWithAI(fix, draft, lH, lA, hS, aS);
+  const fallbackPick = s.pO25 >= 58 ? '2.5 ÜST' : s.p1 >= s.p2 && s.p1 >= 44 ? 'MS 1' : s.p2 >= 44 ? 'MS 2' : 'KG Var';
+  console.log(`[FALLBACK] ${fix.teams.home.name} - ${fix.teams.away.name} => ${fallbackPick}`);
   return {
-    auto_normal: refined.auto_normal,
-    auto_score_home: refined.auto_score_home,
-    auto_score_away: refined.auto_score_away,
-    auto_confidence: refined.auto_confidence,
-    auto_note: refined.auto_note
+    auto_normal: fallbackPick,
+    auto_score_home: s.best.h,
+    auto_score_away: s.best.a,
+    auto_confidence: clamp(Math.max(s.p1, s.p2, s.pO25, s.pBtts, 58), 55, 84),
+    auto_note: `xG ${s.lH.toFixed(2)}-${s.lA.toFixed(2)} | Form ${Math.round(hS.form * 100)}%-${Math.round(aS.form * 100)}%`
   };
 }
 
