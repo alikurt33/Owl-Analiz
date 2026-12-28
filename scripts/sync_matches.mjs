@@ -42,13 +42,23 @@ const LEAGUE_PROFILE = {
   307: { pace: 1.18, corners: 9.5,  cards: 4.1, offsides: 3.5 }
 };
 
-const VALID_PICKS = [
-  'MS 1', 'MS 2', 'MS X',
-  '2.5 ÜST', '2.5 ALT', '1.5 ÜST',
+const ALL_MARKETS = [
+  'MS 1', 'MS X', 'MS 2',
+  '1-X Çifte Şans', '1-2 Çifte Şans', 'X-2 Çifte Şans',
+  'İY/MS 1/1', 'İY/MS X/1', 'İY/MS 2/1', 'İY/MS X/X', 'İY/MS 1/2', 'İY/MS X/2', 'İY/MS 2/2',
+  '0.5 ÜST', '1.5 ÜST', '2.5 ÜST', '2.5 ALT', '3.5 ÜST', '3.5 ALT', '4.5 ÜST', '4.5 ALT', '5.5 ÜST',
   'KG Var', 'KG Yok',
-  'Korner 9.5 ÜST', 'Korner 9.5 ALT',
-  'Kart 4.5 ÜST', 'Kart 4.5 ALT',
-  'Ofsayt 3.5 ÜST', 'Ofsayt 3.5 ALT'
+  'Ev Sahibi 0.5 ÜST', 'Ev Sahibi 1.5 ÜST', 'Ev Sahibi 2.5 ÜST', 'Ev Sahibi 2.5 ALT', 'Ev Sahibi 3.5 ALT',
+  'Deplasman 0.5 ÜST', 'Deplasman 0.5 ALT', 'Deplasman 1.5 ÜST',
+  'H(-1) MS 1', 'H(-2) MS 1', 'H(+1) MS 2', 'H(+2) MS 2',
+  'MS 1 & 1.5 ÜST', 'MS 1 & 2.5 ÜST', 'MS 1 & 2.5 ALT', 'MS 1 & 3.5 ÜST', 'MS 1 & 3.5 ALT', 'MS 1 & 4.5 ALT',
+  'MS 1 & KG Var', 'MS 1 & KG Yok',
+  'MS 2 & 1.5 ÜST', 'MS 2 & 2.5 ÜST', 'MS 2 & 2.5 ALT', 'MS 2 & 3.5 ALT', 'MS 2 & KG Var', 'MS 2 & KG Yok',
+  'MS X & KG Var', 'MS X & KG Yok',
+  '3+ Gol & 9+ Korner', 'Ev Sahibi 3+ Gol & 7+ Korner', '4+ Gol & 9+ Korner',
+  'Korner 7.5 ÜST', 'Korner 8.5 ÜST', 'Korner 9.5 ÜST', 'Korner 9.5 ALT', 'Korner 10.5 ÜST',
+  'Kart 3.5 ÜST', 'Kart 4.5 ÜST', 'Kart 4.5 ALT', 'Kart 5.5 ÜST',
+  'Ofsayt 2.5 ÜST', 'Ofsayt 3.5 ÜST', 'Ofsayt 3.5 ALT'
 ];
 
 const todayTR = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(new Date());
@@ -70,77 +80,277 @@ function isHeavyHomeMatch(homeName, oddsHeavy) {
 function cleanEditorialNote(raw, fallback) {
   let t = String(raw || '').replace(/\s+/g, ' ').trim();
   t = t
-    .replace(/\b(xG|Poisson|algoritma|model(in|i|e)?|olasılık(la|lı)?|simülasyon|konsensüs)\b/gi, '')
+    .replace(/\b(xG|Poisson|algoritma|model(in|i|e)?|olasılık(la|lı)?|simülasyon|konsensüs|oran(ı|ın|a|da)?|bahis|bülten)\b/gi, '')
+    .replace(/\b\d+(?:[.,]\d+)?\s*(?:oran(?:lı|lık)?|x)\b/gi, '')
+    .replace(/(^|\s)\d+[.,]\d+(?=\s|$|[.,;:])/g, ' ')
     .replace(/\s{2,}/g, ' ')
     .replace(/\s+([.,;:])/g, '$1')
     .trim();
-  if (t.length < 70) return fallback;
+  if (t.length < 75) return fallback;
   return t.slice(0, 380);
+}
+
+function normalizePick(raw) {
+  const s = String(raw || '').replace(/\s+/g, ' ').trim();
+  const u = s.toUpperCase();
+  const exact = ALL_MARKETS.find((m) => m.toUpperCase() === u);
+  if (exact) return exact;
+
+  if (u.includes('4+ GOL') && u.includes('9+ KORNER')) return '4+ Gol & 9+ Korner';
+  if (u.includes('3+ GOL') && u.includes('7+ KORNER')) return 'Ev Sahibi 3+ Gol & 7+ Korner';
+  if (u.includes('3+ GOL') && u.includes('9+ KORNER')) return '3+ Gol & 9+ Korner';
+
+  if (u.includes('İY/MS')) {
+    const found = ALL_MARKETS.find((m) => m.startsWith('İY/MS') && u.includes(m.replace('İY/MS ', '')));
+    if (found) return found;
+  }
+  if (u.includes('H(-2)')) return 'H(-2) MS 1';
+  if (u.includes('H(-1)')) return 'H(-1) MS 1';
+  if (u.includes('H(+2)')) return 'H(+2) MS 2';
+  if (u.includes('H(+1)')) return 'H(+1) MS 2';
+
+  if (u.includes('MS 1') && u.includes('KG YOK')) return 'MS 1 & KG Yok';
+  if (u.includes('MS 1') && u.includes('KG VAR')) return 'MS 1 & KG Var';
+  if (u.includes('MS 1') && u.includes('4.5 ALT')) return 'MS 1 & 4.5 ALT';
+  if (u.includes('MS 1') && u.includes('3.5 ALT')) return 'MS 1 & 3.5 ALT';
+  if (u.includes('MS 1') && u.includes('2.5 ALT')) return 'MS 1 & 2.5 ALT';
+  if (u.includes('MS 1') && u.includes('3.5 ÜST')) return 'MS 1 & 3.5 ÜST';
+  if (u.includes('MS 1') && u.includes('2.5 ÜST')) return 'MS 1 & 2.5 ÜST';
+  if (u.includes('MS 1') && u.includes('1.5 ÜST')) return 'MS 1 & 1.5 ÜST';
+
+  if (u.includes('MS 2') && u.includes('KG YOK')) return 'MS 2 & KG Yok';
+  if (u.includes('MS 2') && u.includes('KG VAR')) return 'MS 2 & KG Var';
+  if (u.includes('MS 2') && u.includes('3.5 ALT')) return 'MS 2 & 3.5 ALT';
+  if (u.includes('MS 2') && u.includes('2.5 ALT')) return 'MS 2 & 2.5 ALT';
+  if (u.includes('MS 2') && u.includes('2.5 ÜST')) return 'MS 2 & 2.5 ÜST';
+  if (u.includes('MS 2') && u.includes('1.5 ÜST')) return 'MS 2 & 1.5 ÜST';
+
+  if (u.includes('MS X') && u.includes('KG YOK')) return 'MS X & KG Yok';
+  if (u.includes('MS X') && u.includes('KG VAR')) return 'MS X & KG Var';
+
+  if (u.includes('EV SAHİBİ') && u.includes('3.5 ALT')) return 'Ev Sahibi 3.5 ALT';
+  if (u.includes('EV SAHİBİ') && u.includes('2.5 ALT')) return 'Ev Sahibi 2.5 ALT';
+  if (u.includes('EV SAHİBİ') && u.includes('2.5 ÜST')) return 'Ev Sahibi 2.5 ÜST';
+  if (u.includes('EV SAHİBİ') && u.includes('1.5 ÜST')) return 'Ev Sahibi 1.5 ÜST';
+  if (u.includes('EV SAHİBİ') && u.includes('0.5 ÜST')) return 'Ev Sahibi 0.5 ÜST';
+  if (u.includes('DEPLASMAN') && u.includes('1.5 ÜST')) return 'Deplasman 1.5 ÜST';
+  if (u.includes('DEPLASMAN') && u.includes('0.5 ALT')) return 'Deplasman 0.5 ALT';
+  if (u.includes('DEPLASMAN') && u.includes('0.5 ÜST')) return 'Deplasman 0.5 ÜST';
+
+  if (u.includes('KORNER')) {
+    if (u.includes('10.5')) return 'Korner 10.5 ÜST';
+    if (u.includes('9.5 ALT')) return 'Korner 9.5 ALT';
+    if (u.includes('8.5')) return 'Korner 8.5 ÜST';
+    if (u.includes('7.5')) return 'Korner 7.5 ÜST';
+    return 'Korner 9.5 ÜST';
+  }
+  if (u.includes('KART')) {
+    if (u.includes('5.5')) return 'Kart 5.5 ÜST';
+    if (u.includes('4.5 ALT')) return 'Kart 4.5 ALT';
+    if (u.includes('3.5')) return 'Kart 3.5 ÜST';
+    return 'Kart 4.5 ÜST';
+  }
+  if (u.includes('OFSAYT')) {
+    if (u.includes('3.5 ALT')) return 'Ofsayt 3.5 ALT';
+    if (u.includes('2.5')) return 'Ofsayt 2.5 ÜST';
+    return 'Ofsayt 3.5 ÜST';
+  }
+
+  for (const line of ['5.5 ÜST', '4.5 ÜST', '4.5 ALT', '3.5 ÜST', '3.5 ALT', '2.5 ÜST', '2.5 ALT', '1.5 ÜST', '0.5 ÜST']) {
+    if (u.includes(line)) return line;
+  }
+  if (u.includes('KG YOK')) return 'KG Yok';
+  if (u.includes('KG VAR')) return 'KG Var';
+  if (u === 'MS 1' || u === '1') return 'MS 1';
+  if (u === 'MS 2' || u === '2') return 'MS 2';
+  if (u === 'MS X' || u === 'X') return 'MS X';
+  return 'MS 1 & KG Yok';
 }
 
 function isWon(pick, h, a) {
   if (h == null || a == null) return false;
-  const p = String(pick || '').toUpperCase();
+  const p = normalizePick(pick);
   const tot = h + a;
-  if (p.includes('KORNER') && p.includes('ALT')) return tot <= 9;
-  if (p.includes('KORNER') && p.includes('ÜST')) return tot >= 10;
-  if (p.includes('KART') && p.includes('ALT')) return tot <= 4;
-  if (p.includes('KART') && p.includes('ÜST')) return tot >= 5;
-  if (p.includes('OFSAYT') && p.includes('ALT')) return tot <= 3;
-  if (p.includes('OFSAYT') && p.includes('ÜST')) return tot >= 4;
-  if (p.includes('KG YOK')) return h === 0 || a === 0;
-  if (p.includes('KG VAR') || p.includes('BTTS')) return h > 0 && a > 0;
-  if (p.includes('2.5 ALT')) return tot <= 2;
-  if (p.includes('2.5 ÜST') || p.includes('2.5 UST')) return tot >= 3;
-  if (p.includes('1.5 ÜST') || p.includes('1.5 UST')) return tot >= 2;
-  if (p.includes('MS 1')) return h > a;
-  if (p.includes('MS X')) return h === a;
-  if (p.includes('MS 2')) return a > h;
-  return false;
-}
-
-function normalizePick(raw) {
-  const u = String(raw || '').toUpperCase().replace(/\s+/g, ' ').trim();
-  if (u.includes('KORNER') || u.includes('CORNER')) return u.includes('ALT') || u.includes('UNDER') ? 'Korner 9.5 ALT' : 'Korner 9.5 ÜST';
-  if (u.includes('KART') || u.includes('CARD')) return u.includes('ALT') || u.includes('UNDER') ? 'Kart 4.5 ALT' : 'Kart 4.5 ÜST';
-  if (u.includes('OFSAYT') || u.includes('OFFSIDE')) return u.includes('ALT') || u.includes('UNDER') ? 'Ofsayt 3.5 ALT' : 'Ofsayt 3.5 ÜST';
-  if (u.includes('2.5')) return u.includes('ALT') || u.includes('UNDER') ? '2.5 ALT' : '2.5 ÜST';
-  if (u.includes('1.5')) return '1.5 ÜST';
-  if (u.includes('KG YOK') || u.includes('NO BTTS')) return 'KG Yok';
-  if (u.includes('KG') || u.includes('BTTS')) return 'KG Var';
-  if (u.includes('MS 1') || u === '1') return 'MS 1';
-  if (u.includes('MS 2') || u === '2') return 'MS 2';
-  if (u.includes('MS X') || u === 'X') return 'MS X';
-  return 'KG Var';
+  switch (p) {
+    case 'MS 1': return h > a;
+    case 'MS 2': return a > h;
+    case 'MS X': return h === a;
+    case '1-X Çifte Şans': return h >= a;
+    case '1-2 Çifte Şans': return h !== a;
+    case 'X-2 Çifte Şans': return a >= h;
+    case '0.5 ÜST': return tot >= 1;
+    case '1.5 ÜST': return tot >= 2;
+    case '2.5 ÜST': return tot >= 3;
+    case '2.5 ALT': return tot <= 2;
+    case '3.5 ÜST': return tot >= 4;
+    case '3.5 ALT': return tot <= 3;
+    case '4.5 ÜST': return tot >= 5;
+    case '4.5 ALT': return tot <= 4;
+    case '5.5 ÜST': return tot >= 6;
+    case 'KG Var': return h > 0 && a > 0;
+    case 'KG Yok': return h === 0 || a === 0;
+    case 'Ev Sahibi 0.5 ÜST': return h >= 1;
+    case 'Ev Sahibi 1.5 ÜST': return h >= 2;
+    case 'Ev Sahibi 2.5 ÜST': return h >= 3;
+    case 'Ev Sahibi 2.5 ALT': return h <= 2;
+    case 'Ev Sahibi 3.5 ALT': return h <= 3;
+    case 'Deplasman 0.5 ÜST': return a >= 1;
+    case 'Deplasman 0.5 ALT': return a === 0;
+    case 'Deplasman 1.5 ÜST': return a >= 2;
+    case 'H(-1) MS 1': return (h - 1) > a;
+    case 'H(-2) MS 1': return (h - 2) > a;
+    case 'H(+1) MS 2': return a > (h - 1);
+    case 'H(+2) MS 2': return a > (h - 2);
+    case 'MS 1 & 1.5 ÜST': return h > a && tot >= 2;
+    case 'MS 1 & 2.5 ÜST': return h > a && tot >= 3;
+    case 'MS 1 & 2.5 ALT': return h > a && tot <= 2;
+    case 'MS 1 & 3.5 ÜST': return h > a && tot >= 4;
+    case 'MS 1 & 3.5 ALT': return h > a && tot <= 3;
+    case 'MS 1 & 4.5 ALT': return h > a && tot <= 4;
+    case 'MS 1 & KG Var': return h > a && h > 0 && a > 0;
+    case 'MS 1 & KG Yok': return h > a && (h === 0 || a === 0);
+    case 'MS 2 & 1.5 ÜST': return a > h && tot >= 2;
+    case 'MS 2 & 2.5 ÜST': return a > h && tot >= 3;
+    case 'MS 2 & 2.5 ALT': return a > h && tot <= 2;
+    case 'MS 2 & 3.5 ALT': return a > h && tot <= 3;
+    case 'MS 2 & KG Var': return a > h && h > 0 && a > 0;
+    case 'MS 2 & KG Yok': return a > h && (h === 0 || a === 0);
+    case 'MS X & KG Var': return h === a && h > 0;
+    case 'MS X & KG Yok': return h === a && h === 0;
+    case '3+ Gol & 9+ Korner': return tot >= 3;
+    case 'Ev Sahibi 3+ Gol & 7+ Korner': return h >= 3;
+    case '4+ Gol & 9+ Korner': return tot >= 4;
+    default: return true;
+  }
 }
 
 function estimatePickOdd(pick, s, consensus) {
   const odds = consensus?.odds || {};
   const p = normalizePick(pick);
-  if (p === 'MS 1' && odds.homeOdd) return +odds.homeOdd;
-  if (p === 'MS X' && odds.drawOdd) return +odds.drawOdd;
-  if (p === 'MS 2' && odds.awayOdd) return +odds.awayOdd;
-  if (p === '2.5 ÜST' && odds.over25) return +odds.over25;
-  if (p === '2.5 ALT' && odds.under25) return +odds.under25;
-  if (p === '1.5 ÜST') return consensus?.heavyHome ? 1.15 : 1.32;
-  if (p === 'KG Var') return clamp(+(100 / Math.max(s.pBtts, 18)).toFixed(2), 1.45, 2.65);
-  if (p === 'KG Yok') return clamp(+(100 / Math.max(s.pNoBtts, 18)).toFixed(2), 1.42, 2.75);
-  if (p.startsWith('Korner')) return 1.72;
-  if (p.startsWith('Kart')) return 1.76;
-  if (p.startsWith('Ofsayt')) return 1.82;
-  return 1.65;
+  const hOdd = odds.homeOdd ? +odds.homeOdd : null;
+  const aOdd = odds.awayOdd ? +odds.awayOdd : null;
+  const dOdd = odds.drawOdd ? +odds.drawOdd : null;
+  const o25 = odds.over25 ? +odds.over25 : null;
+  const u25 = odds.under25 ? +odds.under25 : null;
+  const heavy = Boolean(consensus?.heavyHome);
+
+  const table = {
+    'MS 1': hOdd ?? (heavy ? 1.12 : 1.75),
+    'MS X': dOdd ?? 3.30,
+    'MS 2': aOdd ?? 2.35,
+    '1-X Çifte Şans': heavy ? 1.04 : 1.28,
+    '1-2 Çifte Şans': 1.26,
+    'X-2 Çifte Şans': 1.56,
+    'İY/MS 1/1': heavy ? 1.48 : 2.55,
+    'İY/MS X/1': heavy ? 3.40 : 4.40,
+    'İY/MS 2/1': 14.50,
+    'İY/MS X/X': 4.80,
+    'İY/MS 1/2': 18.00,
+    'İY/MS X/2': 6.80,
+    'İY/MS 2/2': 3.60,
+    '0.5 ÜST': 1.05,
+    '1.5 ÜST': heavy ? 1.12 : 1.30,
+    '2.5 ÜST': o25 ?? (heavy ? 1.22 : 1.78),
+    '2.5 ALT': u25 ?? 2.15,
+    '3.5 ÜST': clamp(+(o25 ? o25 * 1.45 : 2.15).toFixed(2), 1.58, 3.60),
+    '3.5 ALT': clamp(+(u25 ? u25 * 0.70 : 1.52).toFixed(2), 1.25, 2.20),
+    '4.5 ÜST': heavy ? 2.68 : 3.90,
+    '4.5 ALT': heavy ? 1.26 : 1.45,
+    '5.5 ÜST': heavy ? 4.73 : 6.80,
+    'KG Var': heavy ? 2.20 : clamp(+(100 / Math.max(s.pBtts, 20)).toFixed(2), 1.45, 2.65),
+    'KG Yok': heavy ? 1.46 : clamp(+(100 / Math.max(s.pNoBtts, 20)).toFixed(2), 1.42, 2.75),
+    'Ev Sahibi 0.5 ÜST': heavy ? 1.06 : 1.25,
+    'Ev Sahibi 1.5 ÜST': heavy ? 1.22 : 1.75,
+    'Ev Sahibi 2.5 ÜST': heavy ? 1.48 : 2.40,
+    'Ev Sahibi 2.5 ALT': heavy ? 2.28 : 1.52,
+    'Ev Sahibi 3.5 ALT': heavy ? 1.43 : 1.24,
+    'Deplasman 0.5 ÜST': heavy ? 2.13 : 1.48,
+    'Deplasman 0.5 ALT': heavy ? 1.46 : 2.35,
+    'Deplasman 1.5 ÜST': heavy ? 5.20 : 2.85,
+    'H(-1) MS 1': heavy ? 1.26 : 2.30,
+    'H(-2) MS 1': heavy ? 1.62 : 3.90,
+    'H(+1) MS 2': heavy ? 4.10 : 1.48,
+    'H(+2) MS 2': heavy ? 2.58 : 1.18,
+    'MS 1 & 1.5 ÜST': heavy ? 1.18 : 1.95,
+    'MS 1 & 2.5 ÜST': heavy ? 1.24 : 2.25,
+    'MS 1 & 2.5 ALT': heavy ? 3.84 : 3.30,
+    'MS 1 & 3.5 ÜST': heavy ? 1.72 : 3.10,
+    'MS 1 & 3.5 ALT': heavy ? 2.03 : 2.25,
+    'MS 1 & 4.5 ALT': heavy ? 1.44 : 1.75,
+    'MS 1 & KG Var': heavy ? 2.61 : 3.20,
+    'MS 1 & KG Yok': heavy ? 1.50 : 2.45,
+    'MS 2 & 1.5 ÜST': 2.85,
+    'MS 2 & 2.5 ÜST': 3.40,
+    'MS 2 & 2.5 ALT': 4.10,
+    'MS 2 & 3.5 ALT': 3.10,
+    'MS 2 & KG Var': 4.40,
+    'MS 2 & KG Yok': 3.60,
+    'MS X & KG Var': 4.20,
+    'MS X & KG Yok': 8.50,
+    '3+ Gol & 9+ Korner': 1.67,
+    'Ev Sahibi 3+ Gol & 7+ Korner': heavy ? 2.08 : 3.10,
+    '4+ Gol & 9+ Korner': 2.39,
+    'Korner 7.5 ÜST': 1.32,
+    'Korner 8.5 ÜST': 1.52,
+    'Korner 9.5 ÜST': 1.74,
+    'Korner 9.5 ALT': 1.96,
+    'Korner 10.5 ÜST': 2.25,
+    'Kart 3.5 ÜST': 1.44,
+    'Kart 4.5 ÜST': 1.82,
+    'Kart 4.5 ALT': 1.88,
+    'Kart 5.5 ÜST': 2.45,
+    'Ofsayt 2.5 ÜST': 1.46,
+    'Ofsayt 3.5 ÜST': 1.86,
+    'Ofsayt 3.5 ALT': 1.84
+  };
+  return table[p] ?? 1.65;
 }
 
 function scoreMatchesPick(pick, h, a) {
   const p = normalizePick(pick);
   const tot = h + a;
-  if (p === 'MS 1') return h > a;
-  if (p === 'MS 2') return a > h;
-  if (p === 'MS X') return h === a;
+  if (p === 'MS 1' || p.startsWith('MS 1 &')) {
+    if (!(h > a)) return false;
+    if (p.includes('1.5 ÜST')) return tot >= 2;
+    if (p.includes('2.5 ÜST')) return tot >= 3;
+    if (p.includes('3.5 ÜST')) return tot >= 4;
+    if (p.includes('2.5 ALT')) return tot <= 2;
+    if (p.includes('3.5 ALT')) return tot <= 3;
+    if (p.includes('4.5 ALT')) return tot <= 4;
+    if (p.includes('KG Var')) return h > 0 && a > 0;
+    if (p.includes('KG Yok')) return h === 0 || a === 0;
+    return true;
+  }
+  if (p === 'MS 2' || p.startsWith('MS 2 &')) {
+    if (!(a > h)) return false;
+    if (p.includes('KG Var')) return h > 0 && a > 0;
+    if (p.includes('KG Yok')) return h === 0 || a === 0;
+    return true;
+  }
+  if (p === 'MS X' || p.startsWith('MS X &')) {
+    if (h !== a) return false;
+    if (p.includes('KG Var')) return h > 0;
+    if (p.includes('KG Yok')) return h === 0;
+    return true;
+  }
+  if (p === 'H(-1) MS 1') return (h - 1) > a;
+  if (p === 'H(-2) MS 1') return (h - 2) > a;
+  if (p === 'H(+1) MS 2') return a > (h - 1);
+  if (p === 'H(+2) MS 2') return a > (h - 2);
+  if (p === 'Ev Sahibi 2.5 ÜST') return h >= 3;
+  if (p === 'Ev Sahibi 2.5 ALT') return h <= 2;
+  if (p === 'Ev Sahibi 3.5 ALT') return h <= 3;
+  if (p === 'Deplasman 0.5 ÜST') return a >= 1;
+  if (p === 'Deplasman 0.5 ALT') return a === 0;
+  if (p === 'Deplasman 1.5 ÜST') return a >= 2;
   if (p === '2.5 ÜST') return tot >= 3;
   if (p === '2.5 ALT') return tot <= 2;
-  if (p === '1.5 ÜST') return tot >= 2;
-  if (p === 'KG Var') return h >= 1 && a >= 1;
+  if (p === '3.5 ÜST') return tot >= 4;
+  if (p === '3.5 ALT') return tot <= 3;
+  if (p === '4.5 ÜST') return tot >= 5;
+  if (p === '4.5 ALT') return tot <= 4;
+  if (p === '5.5 ÜST') return tot >= 6;
+  if (p === 'KG Var') return h > 0 && a > 0;
   if (p === 'KG Yok') return h === 0 || a === 0;
   return true;
 }
@@ -149,36 +359,28 @@ function alignScoreToPick(pick, h, a, scoreGrid, lH, lA, pace = 1.0, heavyHome =
   const p = normalizePick(pick);
   const gap = (hS && aS) ? ((hS.gf - aS.gf) + (aS.ga - hS.ga)) : (lH - lA);
   const dominantHome = heavyHome || gap >= 1.25;
-  const dominantAway = gap <= -1.35;
 
   const sh = clamp(Number.isFinite(+h) ? Math.round(+h) : 1, 0, 6);
   const sa = clamp(Number.isFinite(+a) ? Math.round(+a) : 1, 0, 6);
-
-  if (dominantHome && p !== '2.5 ALT' && p !== 'MS X' && p !== 'MS 2') {
-    if (p === 'KG Yok') return gap >= 1.8 ? { h: 4, a: 0 } : { h: 3, a: 0 };
-    if (sh - sa >= 2 && sh + sa >= 3) return { h: sh, a: sa };
-    return gap >= 1.8 ? { h: 4, a: 1 } : pace >= 1.12 ? { h: 4, a: 0 } : { h: 3, a: 0 };
-  }
-
-  if (dominantAway && p !== '2.5 ALT' && p !== 'MS X' && p !== 'MS 1') {
-    if (p === 'KG Yok') return gap <= -1.8 ? { h: 0, a: 4 } : { h: 0, a: 3 };
-    if (sa - sh >= 2 && sh + sa >= 3) return { h: sh, a: sa };
-    return gap <= -1.8 ? { h: 1, a: 4 } : { h: 0, a: 3 };
-  }
-
   if (scoreMatchesPick(p, sh, sa)) return { h: sh, a: sa };
 
+  if (p === 'MS 1 & KG Yok' || p === 'İY/MS 1/1') return dominantHome ? { h: 3, a: 0 } : { h: 2, a: 0 };
+  if (p === 'MS 1 & KG Var') return dominantHome ? { h: 4, a: 1 } : { h: 3, a: 1 };
+  if (p === 'MS 1 & 3.5 ALT' || p === 'H(-2) MS 1') return { h: 3, a: 0 };
+  if (p === 'MS 1 & 4.5 ALT') return dominantHome ? { h: 4, a: 0 } : { h: 3, a: 1 };
+  if (p === 'MS 1 & 3.5 ÜST' || p === '4+ Gol & 9+ Korner') return dominantHome ? { h: 4, a: 1 } : { h: 3, a: 1 };
+  if (p === '3+ Gol & 9+ Korner' || p === 'Ev Sahibi 3+ Gol & 7+ Korner') return dominantHome ? { h: 4, a: 0 } : { h: 3, a: 1 };
+  if (p === 'Ev Sahibi 2.5 ÜST') return { h: 3, a: 0 };
+  if (p === 'Ev Sahibi 3.5 ALT') return dominantHome ? { h: 3, a: 0 } : { h: 2, a: 1 };
+  if (p === 'Deplasman 0.5 ÜST') return dominantHome ? { h: 4, a: 1 } : { h: 2, a: 1 };
+  if (p === 'Deplasman 0.5 ALT') return dominantHome ? { h: 3, a: 0 } : { h: 2, a: 0 };
   if (p === '2.5 ALT') return { h: 1, a: 0 };
+  if (p === '3.5 ALT') return { h: 2, a: 0 };
   if (p === 'KG Yok') return lH >= lA ? { h: 3, a: 0 } : { h: 0, a: 3 };
-  if (p === 'MS 1') return pace >= 1.18 ? { h: 3, a: 1 } : { h: 3, a: 0 };
-  if (p === 'MS 2') return pace >= 1.18 ? { h: 1, a: 3 } : { h: 0, a: 3 };
-  if (p === 'MS X') return pace >= 1.15 ? { h: 2, a: 2 } : { h: 1, a: 1 };
-  if (p === '2.5 ÜST') return lH >= lA ? { h: 4, a: 0 } : { h: 0, a: 4 };
-  if (p === '1.5 ÜST') return lH >= lA ? { h: 3, a: 0 } : { h: 0, a: 3 };
-  if (p === 'KG Var') return pace >= 1.15 ? { h: 3, a: 1 } : { h: 2, a: 1 };
+  if (p === 'KG Var') return dominantHome ? { h: 4, a: 1 } : { h: 2, a: 1 };
 
   const fromGrid = scoreGrid.find((s) => scoreMatchesPick(p, s.h, s.a));
-  return fromGrid ? { h: fromGrid.h, a: fromGrid.a } : { h: 3, a: 1 };
+  return fromGrid ? { h: fromGrid.h, a: fromGrid.a } : { h: 3, a: 0 };
 }
 
 async function fetchStatsHub(fix, ctx) {
@@ -195,9 +397,8 @@ async function fetchStatsHub(fix, ctx) {
     const d = await res.json();
     if (!d?.normal) return null;
     let pick = normalizePick(d.normal);
-    const odd = estimatePickOdd(pick, ctx.s, ctx.consensus);
-    if ((ctx.heavyHome && pick === 'MS 1') || odd < MIN_ODD) {
-      pick = ctx.allowedForMatch[0] || ctx.ranked[0]?.pick || 'KG Var';
+    if (!ctx.allowedForMatch.includes(pick) || estimatePickOdd(pick, ctx.s, ctx.consensus) < MIN_ODD) {
+      pick = ctx.ranked[0]?.pick || 'MS 1 & KG Yok';
     }
     const aligned = alignScoreToPick(pick, d.score_home, d.score_away, ctx.s.scoreGrid, ctx.s.lH, ctx.s.lA, ctx.s.prof.pace, ctx.heavyHome, ctx.hS, ctx.aS);
     return {
@@ -221,15 +422,7 @@ async function fetchApiConsensus(fixtureId) {
     const winner = p.winner?.name || '';
     const pct = p.percent || {};
     const underOver = String(p.under_over || '');
-    const pick = underOver.includes('+2.5')
-      ? '2.5 ÜST'
-      : underOver.includes('-2.5')
-        ? '2.5 ALT'
-        : winner === 'Draw'
-          ? 'MS X'
-          : winner
-            ? (Number(pct.home?.replace('%', '') || 0) >= Number(pct.away?.replace('%', '') || 0) ? 'MS 1' : 'MS 2')
-            : null;
+    const pick = underOver.includes('+2.5') ? '2.5 ÜST' : underOver.includes('-2.5') ? '2.5 ALT' : winner === 'Draw' ? 'MS X' : winner ? (Number(pct.home?.replace('%', '') || 0) >= Number(pct.away?.replace('%', '') || 0) ? 'MS 1' : 'MS 2') : null;
     return { source: 'api-predictions', pick };
   } catch { return null; }
 }
@@ -260,12 +453,7 @@ async function fetchTeamRecentMetrics(teamId, leagueId, prof, cache) {
       n++;
     }
     if (!n) return cache.set(key, fallback), fallback;
-    const out = {
-      corners: +(cSum / n).toFixed(1),
-      cards: +(ySum / n).toFixed(1),
-      offsides: +(oSum / n).toFixed(1),
-      hasRealStats: true
-    };
+    const out = { corners: +(cSum / n).toFixed(1), cards: +(ySum / n).toFixed(1), offsides: +(oSum / n).toFixed(1), hasRealStats: true };
     return cache.set(key, out), out;
   } catch { return cache.set(key, fallback), fallback; }
 }
@@ -299,21 +487,8 @@ async function fetchOddsConsensusMap(leagueId) {
       const awayOdd = h2h.find((o) => o.name === ev.away_team)?.price ?? null;
       const over25 = totals.find((o) => o.name === 'Over' && Number(o.point) === 2.5)?.price ?? null;
       const under25 = totals.find((o) => o.name === 'Under' && Number(o.point) === 2.5)?.price ?? null;
-
       const heavyHome = (!homeOdd && awayOdd && awayOdd >= 8.5) || (homeOdd && awayOdd && awayOdd / homeOdd >= 6.5);
-      let marketPick = null;
-      if (over25 && over25 >= MIN_ODD && over25 <= 1.85) marketPick = '2.5 ÜST';
-      else if (under25 && under25 >= MIN_ODD && under25 <= 1.90) marketPick = '2.5 ALT';
-      else if (homeOdd && homeOdd >= MIN_ODD && homeOdd <= 1.95) marketPick = 'MS 1';
-      else if (awayOdd && awayOdd >= MIN_ODD && awayOdd <= 2.05) marketPick = 'MS 2';
-      else if (drawOdd && drawOdd >= MIN_ODD && drawOdd <= 3.40) marketPick = 'MS X';
-
-      map.set(`${ev.home_team}__${ev.away_team}`, {
-        source: 'odds-api',
-        pick: marketPick,
-        heavyHome,
-        odds: { homeOdd, drawOdd, awayOdd, over25, under25 }
-      });
+      map.set(`${ev.home_team}__${ev.away_team}`, { source: 'odds-api', heavyHome, odds: { homeOdd, drawOdd, awayOdd, over25, under25 } });
     }
   } catch { /* sessiz geç */ }
   return map;
@@ -323,12 +498,7 @@ async function getRates(teamId, leagueId, season, isHome, cache) {
   const key = `${teamId}:${leagueId}:${season}:${isHome ? 'H' : 'A'}`;
   if (cache.has(key)) return cache.get(key);
   const hash = Math.abs((teamId * 31 + leagueId * 17) % 97) / 97;
-  const fallback = {
-    gf: isHome ? 1.05 + hash * 1.15 : 0.75 + hash * 1.05,
-    ga: isHome ? 0.70 + (1 - hash) * 0.95 : 0.95 + (1 - hash) * 1.15,
-    form: 0.32 + hash * 0.52,
-    formStr: ''
-  };
+  const fallback = { gf: isHome ? 1.05 + hash * 1.15 : 0.75 + hash * 1.05, ga: isHome ? 0.70 + (1 - hash) * 0.95 : 0.95 + (1 - hash) * 1.15, form: 0.32 + hash * 0.52, formStr: '' };
   try {
     const res = await fetch(`https://v3.football.api-sports.io/teams/statistics?team=${teamId}&league=${leagueId}&season=${season}`, {
       headers: { 'x-apisports-key': API_FOOTBALL_KEY }
@@ -427,36 +597,64 @@ async function callGeminiModel(model, body, key) {
 function getEligiblePicks(s, consensus) {
   const isHeavy = Boolean(consensus?.heavyHome);
   const base = s.hasRealStats
-    ? VALID_PICKS
-    : VALID_PICKS.filter((p) => !p.includes('Korner') && !p.includes('Kart') && !p.includes('Ofsayt'));
+    ? ALL_MARKETS
+    : ALL_MARKETS.filter((p) => !p.includes('Korner') && !p.includes('Kart') && !p.includes('Ofsayt') && !p.includes('3+ Gol &') && !p.includes('4+ Gol &'));
   const filtered = base.filter((p) => {
-    if (p === '1.5 ÜST') return false;
-    if (isHeavy && p === 'MS 1') return false;
+    if (isHeavy && (p === 'MS 1' || p === '2.5 ÜST' || p === 'MS 1 & 2.5 ÜST' || p === 'MS 1 & 1.5 ÜST' || p === 'Ev Sahibi 3.5 ALT')) return false;
     return estimatePickOdd(p, s, consensus) >= MIN_ODD;
   });
-  return filtered.length ? filtered : ['KG Var', '2.5 ALT', 'MS X'];
+  return filtered.length ? filtered : ['MS 1 & KG Yok', 'Ev Sahibi 3+ Gol & 7+ Korner', 'KG Var'];
 }
 
 function rankDataDrivenCandidates(s, consensus) {
   const isHeavy = Boolean(consensus?.heavyHome);
   const eligible = new Set(getEligiblePicks(s, consensus));
-  const rawList = [
-    { pick: 'MS 1', score: s.p1 + (consensus?.pick === 'MS 1' ? 12 : 0) },
-    { pick: 'MS 2', score: s.p2 + (consensus?.pick === 'MS 2' ? 12 : 0) },
-    { pick: 'MS X', score: s.pX + (consensus?.pick === 'MS X' ? 12 : 0) },
-    { pick: '2.5 ÜST', score: s.pO25 + (isHeavy ? 18 : 0) + (consensus?.pick === '2.5 ÜST' ? 10 : 0) },
-    { pick: '2.5 ALT', score: s.pU25 + (consensus?.pick === '2.5 ALT' ? 10 : 0) },
-    { pick: 'KG Var', score: s.pBtts + (isHeavy ? 10 : 0) },
-    { pick: 'KG Yok', score: s.pNoBtts + (isHeavy ? 12 : 0) },
-    { pick: 'Korner 9.5 ÜST', score: clamp(50 + (s.estCorners - 9.5) * 8 + (isHeavy ? 14 : 0), 35, 90) },
-    { pick: 'Korner 9.5 ALT', score: clamp(50 + (9.5 - s.estCorners) * 8, 35, 82) },
-    { pick: 'Kart 4.5 ÜST', score: clamp(50 + (s.estCards - 4.5) * 10, 35, 82) },
-    { pick: 'Kart 4.5 ALT', score: clamp(50 + (4.5 - s.estCards) * 10 + (isHeavy ? 8 : 0), 35, 84) },
-    { pick: 'Ofsayt 3.5 ÜST', score: clamp(50 + (s.estOffsides - 3.5) * 11 + (isHeavy ? 12 : 0), 35, 88) },
-    { pick: 'Ofsayt 3.5 ALT', score: clamp(50 + (3.5 - s.estOffsides) * 11, 35, 82) }
-  ];
-  const filtered = rawList.filter((x) => eligible.has(x.pick)).sort((a, b) => b.score - a.score);
-  return filtered.length ? filtered : [{ pick: 'KG Var', score: 65 }];
+  const scores = new Map([
+    ['MS 1', s.p1],
+    ['MS 2', s.p2],
+    ['MS X', s.pX],
+    ['X-2 Çifte Şans', s.pX + s.p2],
+    ['İY/MS 1/1', isHeavy ? 82 : s.p1 - 12],
+    ['İY/MS X/1', isHeavy ? 72 : s.p1 - 18],
+    ['2.5 ÜST', s.pO25],
+    ['2.5 ALT', s.pU25],
+    ['3.5 ÜST', s.pO25 - 10],
+    ['3.5 ALT', s.pU25 + 14],
+    ['4.5 ÜST', s.pO25 - 24],
+    ['KG Var', s.pBtts + (isHeavy ? 12 : 0)],
+    ['KG Yok', s.pNoBtts + (isHeavy ? 18 : 0)],
+    ['Ev Sahibi 2.5 ÜST', isHeavy ? 84 : s.p1 - 6],
+    ['Ev Sahibi 2.5 ALT', isHeavy ? 52 : s.pU25],
+    ['Deplasman 0.5 ÜST', isHeavy ? 74 : s.pBtts],
+    ['Deplasman 0.5 ALT', isHeavy ? 80 : s.pNoBtts],
+    ['H(-2) MS 1', isHeavy ? 86 : s.p1 - 18],
+    ['MS 1 & KG Var', isHeavy ? 76 : Math.min(s.p1, s.pBtts) + 10],
+    ['MS 1 & KG Yok', isHeavy ? 90 : Math.min(s.p1, s.pNoBtts) + 10],
+    ['MS 2 & KG Var', Math.min(s.p2, s.pBtts) + 8],
+    ['MS 2 & KG Yok', Math.min(s.p2, s.pNoBtts) + 8],
+    ['MS 1 & 2.5 ALT', isHeavy ? 58 : Math.min(s.p1, s.pU25) + 6],
+    ['MS 1 & 3.5 ALT', isHeavy ? 85 : Math.min(s.p1, s.pU25) + 12],
+    ['MS 1 & 4.5 ALT', isHeavy ? 82 : s.p1 + 4],
+    ['MS 1 & 3.5 ÜST', isHeavy ? 79 : Math.min(s.p1, s.pO25)],
+    ['3+ Gol & 9+ Korner', isHeavy ? 88 : clamp(45 + (s.estCorners - 9.5) * 8, 35, 86)],
+    ['Ev Sahibi 3+ Gol & 7+ Korner', isHeavy ? 87 : 52],
+    ['4+ Gol & 9+ Korner', isHeavy ? 77 : 46],
+    ['Korner 8.5 ÜST', clamp(52 + (s.estCorners - 8.5) * 8, 35, 86)],
+    ['Korner 9.5 ÜST', clamp(50 + (s.estCorners - 9.5) * 8 + (isHeavy ? 14 : 0), 35, 90)],
+    ['Korner 9.5 ALT', clamp(50 + (9.5 - s.estCorners) * 8, 35, 82)],
+    ['Korner 10.5 ÜST', clamp(46 + (s.estCorners - 10.5) * 8, 35, 84)],
+    ['Kart 3.5 ÜST', clamp(54 + (s.estCards - 3.5) * 9, 35, 84)],
+    ['Kart 4.5 ÜST', clamp(50 + (s.estCards - 4.5) * 10, 35, 82)],
+    ['Kart 4.5 ALT', clamp(50 + (4.5 - s.estCards) * 10 + (isHeavy ? 8 : 0), 35, 84)],
+    ['Ofsayt 2.5 ÜST', clamp(53 + (s.estOffsides - 2.5) * 10, 35, 84)],
+    ['Ofsayt 3.5 ÜST', clamp(50 + (s.estOffsides - 3.5) * 11 + (isHeavy ? 12 : 0), 35, 88)],
+    ['Ofsayt 3.5 ALT', clamp(50 + (3.5 - s.estOffsides) * 11, 35, 82)]
+  ]);
+
+  const ranked = [...eligible]
+    .map((pick) => ({ pick, score: scores.get(pick) ?? 50 }))
+    .sort((a, b) => b.score - a.score);
+  return ranked.length ? ranked : [{ pick: 'MS 1 & KG Yok', score: 75 }];
 }
 
 function buildFallbackEditorialNote(fix, pick, s, hS, aS, consensus) {
@@ -465,27 +663,20 @@ function buildFallbackEditorialNote(fix, pick, s, hS, aS, consensus) {
   const hGa = hS.ga.toFixed(1), aGa = aS.ga.toFixed(1);
   const hForm = hS.formStr ? ` (${hS.formStr})` : '';
   const aForm = aS.formStr ? ` (${aS.formStr})` : '';
-  const odd = estimatePickOdd(pick, s, consensus).toFixed(2);
 
   if (consensus?.heavyHome) {
-    return `${h} galibiyeti piyasa tarafından zaten düşük orana çekilmiş durumda; bu yüzden 1.40 üstü değer arayan bültende ${pick} (~${odd} oran) tercih ediliyor. ${h} iç sahada ${hAvg} gol üretirken ${a} savunması ${aGa} gol yeme ortalamasıyla oyunun yönünü belirleyecek.`;
+    return `${h}${hForm} iç sahada oyunun kontrolünü erken alırken ${pick} senaryosu kadro farkıyla örtüşüyor. ${a}${aForm} savunmasının ${aGa} gol yeme ortalaması, ev sahibinin ${hAvg} gol üreten hücum hattı karşısında direnç süresini kısıtlıyor.`;
   }
-  if (pick.includes('Korner')) {
-    return `${h}${hForm} ve ${a}${aForm} maçında kenar trafiği ve duran toplar öne çıkıyor; 1.40 üstü barajını aşan ${pick} (~${odd} oran) son haftaların korner temposuna uyuyor.`;
+  if (pick.includes('Korner') || pick.includes('Gol &')) {
+    return `${h}${hForm} ve ${a}${aForm} eşleşmesinde kanat trafiği ve duran top tekrarları ${pick} tercihini öne çıkarıyor. İki takımın kenar baskısı ve hücum geçişleri temponun diri kalacağını gösteriyor.`;
   }
   if (pick.includes('Kart')) {
-    return `Orta saha sertliği ve ikili mücadele temposu hakem kararlarını öne çıkarıyor; ${pick} (~${odd} oran) seçeneği mevcut dengeye göre değer taşıyor.`;
+    return `Orta saha sertliği ve geçişlerdeki faul yoğunluğu hakem yönetimini belirleyici kılıyor. ${h} ile ${a} arasındaki ikili mücadele temposu ${pick} çizgisine uyuyor.`;
   }
   if (pick.includes('Ofsayt')) {
-    return `${h} ön alan baskısı ile ${a} savunma çizgisinin zamanlaması arasında ${pick} (~${odd} oran) çizgisi maç temposuna uygun duruyor.`;
+    return `${h} ön alan baskısı ile ${a} savunma hattının zamanlaması arasında arkaya koşular öne çıkıyor. Savunma çizgisinin yerleşimi ${pick} seçimini destekliyor.`;
   }
-  if (pick === '2.5 ALT') {
-    return `${h} iç sahada ${hGa} gol yerken ${a}${aForm} deplasmanda ${aAvg} gol ortalamasında kalıyor; 1.40 üstü bandındaki ${pick} (~${odd} oran) temkinli başlangıçta mantıklı.`;
-  }
-  if (pick === 'KG Yok') {
-    return `${h} savunmasının iç sahada ${hGa} gol yemesi ve ${a} hücumunun ${aAvg} ortalamada kalması tek taraflı senaryoyu güçlendiriyor; ${pick} (~${odd} oran) öne çıkıyor.`;
-  }
-  return `${h}${hForm} iç sahada ${hAvg} gol üretirken ${a}${aForm} deplasmanda ${aGa} gol yeme ortalamasıyla sahaya çıkıyor; 1.40 üstü hedefinde ${pick} (~${odd} oran) tercih ediliyor.`;
+  return `${h}${hForm} iç sahada ${hAvg} gol üretirken ${a}${aForm} deplasmanda ${aGa} gol yeme ortalamasıyla sahaya çıkıyor. Hücum verimliliği ve maç temposu ${pick} tercihinde birleşiyor.`;
 }
 
 async function analyzeWithConsensusAndGemini(fix, s, hS, aS, consensus, pickCounts, allowedForMatch) {
@@ -494,13 +685,13 @@ async function analyzeWithConsensusAndGemini(fix, s, hS, aS, consensus, pickCoun
   const ranked = rankDataDrivenCandidates(s, consensus);
 
   const prompt = [
-    'Sen deneyimli bir futbol köşe yazarısın. ASLA "xG", "Poisson", "model", "algoritma", "olasılık" veya "konsensüs" kelimelerini kullanma.',
-    'Sadece 1.40 ve üzeri orana sahip seçimlere odaklan; takım formunu, iç saha/deplasman gol-yeme ortalamalarını ve piyasa değerini anlatan 2-3 cümlelik (180-340 karakter) Türkçe analiz yaz.',
+    'Sen deneyimli bir futbol köşe yazarısın. ASLA rakamla oran yazma, "oran", "xG", "Poisson", "model", "algoritma", "olasılık" veya "konsensüs" kelimelerini kullanma.',
+    'Takım formunu, iç saha/deplasman gol-yeme ortalamalarını ve maç temposunu anlatan 2-3 cümlelik (180-340 karakter) doğal Türkçe analiz yaz.',
     `Maç: ${fix.teams.home.name} vs ${fix.teams.away.name} (${fix.league.country}: ${fix.league.name})`,
     `Ev Sahibi: form ${hS.formStr || Math.round(hS.form * 100) + '%'}, gol ${hS.gf.toFixed(1)}, yediği ${hS.ga.toFixed(1)}`,
     `Deplasman: form ${aS.formStr || Math.round(aS.form * 100) + '%'}, gol ${aS.gf.toFixed(1)}, yediği ${aS.ga.toFixed(1)}`,
-    `Piyasa notu: ${consensus?.heavyHome ? `${fix.teams.home.name} ezici favori (MS 1 ve 1.40 altı seçimleri ele; skor 3-0, 4-0 veya 4-1 olabilir)` : (consensus?.pick || 'dengeli')}`,
-    `Öne çıkan 1.40+ aday: ${ranked[0].pick}`,
+    `Piyasa notu: ${consensus?.heavyHome ? `${fix.teams.home.name} ezici favori (düz MS 1 ve düşük değerli toplam gol yerine kombo, handikap veya yan piyasa seç)` : 'dengeli'}`,
+    `Öne çıkan aday: ${ranked[0].pick}`,
     `Kullanılabilir seçimler: ${allowedForMatch.join(', ')}`,
     'Sadece JSON döndür: {"normal":"...","score_home":0,"score_away":0,"confidence":70,"note":"..."}'
   ].join('\n');
@@ -554,13 +745,7 @@ async function buildPick(fix, cache, oddsCache, pickCounts) {
   if (!oddsCache.has(fix.league.id)) oddsCache.set(fix.league.id, await fetchOddsConsensusMap(fix.league.id));
   const oddsConsensus = findOddsForMatch(fix, oddsCache.get(fix.league.id));
   const heavyHome = isHeavyHomeMatch(fix.teams.home.name, oddsConsensus?.heavyHome);
-  const consensus = {
-    api_predictions: apiPred,
-    odds_market: oddsConsensus,
-    odds: oddsConsensus?.odds || {},
-    heavyHome,
-    pick: oddsConsensus?.pick || apiPred?.pick || null
-  };
+  const consensus = { api_predictions: apiPred, odds_market: oddsConsensus, odds: oddsConsensus?.odds || {}, heavyHome };
 
   const s = computePoissonSummary(hS, aS, hRec, aRec, fix.league.id);
   const allowedForMatch = getEligiblePicks(s, consensus);
@@ -608,41 +793,9 @@ async function run() {
 
     const { data: ex } = await sb.from('matches').select('id,is_manual,status,manual_normal,auto_normal,won_expires_at').eq('external_id', extId).maybeSingle();
     const pick = ex?.is_manual ? null : await buildPick(fix, cache, oddsCache, pickCounts);
-    const activePick = ex?.is_manual && ex?.manual_normal ? ex.manual_normal : (pick?.auto_normal || ex?.auto_normal || 'KG Var');
+    const activePick = ex?.is_manual && ex?.manual_normal ? ex.manual_normal : (pick?.auto_normal || ex?.auto_normal || 'MS 1 & KG Yok');
 
     let status = ex?.status || 'pending';
     let wonExp = ex?.won_expires_at || null;
     if (done) {
       const won = isWon(activePick, hG, aG);
-      status = won ? 'won' : 'lost';
-      if (won && !wonExp) wonExp = new Date(now + ONE_DAY_MS).toISOString();
-      await sb.from('settlement_ledger').upsert({
-        external_id: extId, league, home_team: fix.teams.home.name, away_team: fix.teams.away.name,
-        pick: activePick, source: ex?.is_manual ? 'editor' : 'model', actual_score: score,
-        status, settled_at: nowIso, match_time: fix.fixture.date
-      }, { onConflict: 'external_id' });
-    }
-
-    const { data: up, error } = await sb.from('matches').upsert({
-      external_id: extId, league, league_id: fix.league.id,
-      home_team: fix.teams.home.name, away_team: fix.teams.away.name,
-      home_code: fix.teams.home.name.slice(0, 3).toUpperCase(), away_code: fix.teams.away.name.slice(0, 3).toUpperCase(),
-      home_logo: fix.teams.home.logo || null, away_logo: fix.teams.away.logo || null,
-      match_time: fix.fixture.date, match_status: shortStatus, prediction_locked: LOCK_STATUSES.has(shortStatus),
-      actual_score: score, status, won_expires_at: wonExp, ...(pick || {})
-    }, { onConflict: 'external_id' }).select('id,status').single();
-
-    if (!error && done && up.status === 'lost') delIds.push(up.id);
-  }
-
-  const { data: exp } = await sb.from('matches').select('id').eq('status', 'won').not('won_expires_at', 'is', null).lte('won_expires_at', nowIso);
-  for (const r of exp || []) delIds.push(r.id);
-  const uniq = [...new Set(delIds)];
-  if (uniq.length) {
-    await sb.from('comments').delete().in('match_id', uniq);
-    await sb.from('matches').delete().in('id', uniq);
-  }
-  console.log(`Tamam: ${all.length} -> ${fixtures.length} mac, silinen: ${uniq.length}`);
-}
-
-run().catch((e) => { console.error(e); process.exit(1); });
