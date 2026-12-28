@@ -61,8 +61,8 @@ function cleanEditorialNote(raw, fallback) {
     .replace(/\s{2,}/g, ' ')
     .replace(/\s+([.,;:])/g, '$1')
     .trim();
-  if (t.length < 45) return fallback;
-  return t.slice(0, 340);
+  if (t.length < 70) return fallback;
+  return t.slice(0, 380);
 }
 
 function isWon(pick, h, a) {
@@ -153,7 +153,7 @@ async function fetchStatsHub(fix) {
       auto_score_home: clamp(+d.score_home || 1, 0, 5),
       auto_score_away: clamp(+d.score_away || 1, 0, 5),
       auto_confidence: clamp(+d.confidence || 65, 55, 92),
-      auto_note: cleanEditorialNote(d.note, `${fix.teams.home.name} karşısında ${fix.teams.away.name} maçında tempo ve kadro kalitesi öne çıkıyor.`)
+      auto_note: cleanEditorialNote(d.note, `${fix.teams.home.name} -${fix.teams.away.name} maçında iç saha baskısı ve hücum verimliliği belirleyici olacak.`)
     };
   } catch { return null; }
 }
@@ -258,7 +258,7 @@ async function fetchOddsConsensusMap(leagueId) {
 
       const heavyHome = (!homeOdd && awayOdd && awayOdd >= 9.0) || (homeOdd && awayOdd && awayOdd / homeOdd >= 7.5);
       let marketPick = null;
-      if (heavyHome) marketPick = 'MS 1';
+      if (heavyHome) marketPick = '2.5 ÜST';
       else if (over25 && over25 <= 1.72) marketPick = '2.5 ÜST';
       else if (under25 && under25 <= 1.76) marketPick = '2.5 ALT';
       else if (homeOdd && awayOdd) {
@@ -284,73 +284,11 @@ async function getRates(teamId, leagueId, season, isHome, cache) {
   const fallback = {
     gf: isHome ? 1.05 + hash * 1.15 : 0.75 + hash * 1.05,
     ga: isHome ? 0.70 + (1 - hash) * 0.95 : 0.95 + (1 - hash) * 1.15,
-    form: 0.32 + hash * 0.52
+    form: 0.32 + hash * 0.52,
+    formStr: ''
   };
   try {
-    const res = await fetch(`https://v3.football.api-sports.io/teams/statistics?team=${teamId}&league=${leagueId}&season=${season}`, {
-      headers: { 'x-apisports-key': API_FOOTBALL_KEY }
-    });
-    const r = res.ok ? (await res.json())?.response : null;
-    const side = isHome ? 'home' : 'away';
-    const played = Number(r?.fixtures?.played?.[side] || 0);
-    if (!played) return cache.set(key, fallback), fallback;
-    const gf = clamp(Number(r.goals?.for?.total?.[side] || 0) / played, 0.3, 3.4);
-    const ga = clamp(Number(r.goals?.against?.total?.[side] || 0) / played, 0.3, 3.2);
-    const formStr = String(r.form || '').slice(-5);
-    const pts = [...formStr].reduce((s, c) => s + (c === 'W' ? 3 : c === 'D' ? 1 : 0), 0);
-    const rate = { gf, ga, form: formStr.length ? pts / (formStr.length * 3) : fallback.form };
-    return cache.set(key, rate), rate;
-  } catch { return cache.set(key, fallback), fallback; }
-}
-
-function computePoissonSummary(hS, aS, hRec, aRec, leagueId) {
-  const prof = LEAGUE_PROFILE[Number(leagueId)] || { pace: 1.02, corners: 9.8, cards: 4.5, offsides: 3.5 };
-  const lH = clamp((hS.gf * 0.58 + aS.ga * 0.42) * prof.pace * (1.05 + (hS.form - 0.5) * 0.18), 0.4, 3.6);
-  const lA = clamp((aS.gf * 0.58 + hS.ga * 0.42) * prof.pace * (0.95 + (aS.form - 0.5) * 0.18), 0.3, 3.3);
-  let p1 = 0, pX = 0, p2 = 0, pO25 = 0, pBtts = 0;
-  const scoreGrid = [];
-  for (let h = 0; h <= 5; h++) {
-    const ph = poisson(h, lH);
-    for (let a = 0; a <= 5; a++) {
-      const p = ph * poisson(a, lA);
-      if (h > a) p1 += p; else if (h === a) pX += p; else p2 += p;
-      if (h + a >= 3) pO25 += p;
-      if (h >= 1 && a >= 1) pBtts += p;
-      scoreGrid.push({ h, a, p });
-    }
-  }
-  scoreGrid.sort((x, y) => y.p - x.p);
-  return {
-    prof, lH, lA, scoreGrid,
-    estCorners: +(hRec.corners + aRec.corners).toFixed(1),
-    estCards: +(hRec.cards + aRec.cards).toFixed(1),
-    estOffsides: +(hRec.offsides + aRec.offsides).toFixed(1),
-    hasRealStats: hRec.hasRealStats && aRec.hasRealStats,
-    p1: Math.round(p1 * 100), pX: Math.round(pX * 100), p2: Math.round(p2 * 100),
-    pO25: Math.round(pO25 * 100), pU25: Math.round((1 - pO25) * 100),
-    pBtts: Math.round(pBtts * 100), pNoBtts: Math.round((1 - pBtts) * 100)
-  };
-}
-
-function findOddsForMatch(fix, oddsMap) {
-  for (const [k, v] of oddsMap.entries()) {
-    const [oh, oa] = k.split('__');
-    if (matchTeamName(fix.teams.home.name, oh) && matchTeamName(fix.teams.away.name, oa)) return v;
-  }
-  return null;
-}
-
-function isTextCapableFlash(name) {
-  const n = name.toLowerCase();
-  return n.includes('flash') && !/(tts|audio|image|live|native-audio|embedding|veo|imagen)/.test(n);
-}
-
-async function discoverGeminiModels(key) {
-  if (cachedModels) return cachedModels;
-  const preferred = ['gemini-flash-lite-latest', 'gemini-2.5-flash-lite', 'gemini-flash-latest', 'gemini-3-flash-preview'];
-  try {
-    let res = await fetch('https://generativelanguage.googleapis.com/v1beta/models', { headers: { 'x-goog-api-key': key } });
-    if (!res.ok) res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}`);
+    const res = await fetch(`https://v3.football.api-sports.io/teams/statistics?team=${teamId}&league=${leagueId}&season=${season}`, { headers: { 'x-apisports-key': API_FOOTBALL_KEY } }); const r = res.ok ? (await res.json())?.response : null; const side = isHome ? 'home' : 'away'; const played = Number(r?.fixtures?.played?.[side] \vert{}\vert{} 0); if (!played) return cache.set(key, fallback), fallback; const gf = clamp(Number(r.goals?.for?.total?.[side] \vert{}\vert{} 0) / played, 0.3, 3.4); const ga = clamp(Number(r.goals?.against?.total?.[side] \vert{}\vert{} 0) / played, 0.3, 3.2); const formStr = String(r.form \vert{}\vert{} '').slice(-5); const pts = [...formStr].reduce((s, c) => s + (c === 'W' ? 3 : c === 'D' ? 1 : 0), 0); const rate = { gf, ga, form: formStr.length ? pts / (formStr.length * 3) : fallback.form, formStr }; return cache.set(key, rate), rate; } catch { return cache.set(key, fallback), fallback; } }  function computePoissonSummary(hS, aS, hRec, aRec, leagueId) { const prof = LEAGUE_PROFILE[Number(leagueId)] \vert{}\vert{} { pace: 1.02, corners: 9.8, cards: 4.5, offsides: 3.5 }; const lH = clamp((hS.gf * 0.58 + aS.ga * 0.42) * prof.pace * (1.05 + (hS.form - 0.5) * 0.18), 0.4, 3.6); const lA = clamp((aS.gf * 0.58 + hS.ga * 0.42) * prof.pace * (0.95 + (aS.form - 0.5) * 0.18), 0.3, 3.3); let p1 = 0, pX = 0, p2 = 0, pO25 = 0, pBtts = 0; const scoreGrid = []; for (let h = 0; h <= 5; h++) { const ph = poisson(h, lH); for (let a = 0; a <= 5; a++) { const p = ph * poisson(a, lA); if (h > a) p1 += p; else if (h === a) pX += p; else p2 += p; if (h + a >= 3) pO25 += p; if (h >= 1 && a >= 1) pBtts += p; scoreGrid.push({ h, a, p }); } } scoreGrid.sort((x, y) => y.p - x.p); return { prof, lH, lA, scoreGrid, estCorners: +(hRec.corners + aRec.corners).toFixed(1), estCards: +(hRec.cards + aRec.cards).toFixed(1), estOffsides: +(hRec.offsides + aRec.offsides).toFixed(1), hasRealStats: hRec.hasRealStats && aRec.hasRealStats, p1: Math.round(p1 * 100), pX: Math.round(pX * 100), p2: Math.round(p2 * 100), pO25: Math.round(pO25 * 100), pU25: Math.round((1 - pO25) * 100), pBtts: Math.round(pBtts * 100), pNoBtts: Math.round((1 - pBtts) * 100) }; }  function findOddsForMatch(fix, oddsMap) { for (const [k, v] of oddsMap.entries()) { const [oh, oa] = k.split('__'); if (matchTeamName(fix.teams.home.name, oh) && matchTeamName(fix.teams.away.name, oa)) return v; } return null; }  function isTextCapableFlash(name) { const n = name.toLowerCase(); return n.includes('flash') && !/(tts\vert{}audio\vert{}image\vert{}live\vert{}native-audio\vert{}embedding\vert{}veo\vert{}imagen)/.test(n); }  async function discoverGeminiModels(key) { if (cachedModels) return cachedModels; const preferred = ['gemini-flash-lite-latest', 'gemini-2.5-flash-lite', 'gemini-flash-latest', 'gemini-3-flash-preview']; try { let res = await fetch('https://generativelanguage.googleapis.com/v1beta/models', { headers: { 'x-goog-api-key': key } }); if (!res.ok) res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}`);
     if (!res.ok) return (cachedModels = preferred);
     const data = await res.json();
     const discovered = (data?.models || [])
@@ -363,224 +301,8 @@ async function discoverGeminiModels(key) {
 }
 
 async function callGeminiModel(model, body, key) {
-  const baseUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 16000);
-  try {
-    let res = await fetch(baseUrl, {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-      body: JSON.stringify(body), signal: ctrl.signal
-    });
-    if (!res.ok && (res.status === 400 || res.status === 401 || res.status === 403)) {
-      res = await fetch(`${baseUrl}?key=${encodeURIComponent(key)}`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body), signal: ctrl.signal
-      });
-    }
-    return res;
-  } finally { clearTimeout(timer); }
-}
-
-function rankDataDrivenCandidates(s, consensus) {
-  const list = [
-    { pick: 'MS 1', score: s.p1 + (consensus?.heavyHome ? 35 : consensus?.pick === 'MS 1' ? 12 : 0) },
-    { pick: 'MS 2', score: s.p2 + (consensus?.pick === 'MS 2' ? 12 : 0) },
-    { pick: 'MS X', score: s.pX + (consensus?.pick === 'MS X' ? 12 : 0) },
-    { pick: '2.5 ÜST', score: s.pO25 + (consensus?.pick === '2.5 ÜST' ? 10 : 0) },
-    { pick: '2.5 ALT', score: s.pU25 + (consensus?.pick === '2.5 ALT' ? 10 : 0) },
-    { pick: 'KG Var', score: s.pBtts },
-    { pick: 'KG Yok', score: s.pNoBtts }
-  ];
-  if (s.hasRealStats) {
-    list.push(
-      { pick: 'Korner 9.5 ÜST', score: clamp(50 + (s.estCorners - 9.5) * 8, 35, 82) },
-      { pick: 'Korner 9.5 ALT', score: clamp(50 + (9.5 - s.estCorners) * 8, 35, 82) },
-      { pick: 'Kart 4.5 ÜST', score: clamp(50 + (s.estCards - 4.5) * 10, 35, 82) },
-      { pick: 'Kart 4.5 ALT', score: clamp(50 + (4.5 - s.estCards) * 10, 35, 82) },
-      { pick: 'Ofsayt 3.5 ÜST', score: clamp(50 + (s.estOffsides - 3.5) * 11, 35, 82) },
-      { pick: 'Ofsayt 3.5 ALT', score: clamp(50 + (3.5 - s.estOffsides) * 11, 35, 82) }
-    );
-  }
-  return list.sort((a, b) => b.score - a.score);
-}
-
-function buildFallbackEditorialNote(fix, pick, s, consensus) {
-  const h = fix.teams.home.name, a = fix.teams.away.name;
-  if (consensus?.heavyHome) {
-    return `Piyasa ${h} tarafını net favori konumlandırıyor; kalite ve iç saha baskısı fark yaratacak seviyede. Deplasman ekibinin uzun süre direnmesi zor görünürken erken gol senaryosu maçı açar.`;
+  const baseUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`; const ctrl = new AbortController(); const timer = setTimeout(() => ctrl.abort(), 16000); try { let res = await fetch(baseUrl, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify(body), signal: ctrl.signal }); if (!res.ok && (res.status === 400 \vert{}\vert{} res.status === 401 \vert{}\vert{} res.status === 403)) { res = await fetch(`${baseUrl}?key=${encodeURIComponent(key)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: ctrl.signal }); } return res; } finally { clearTimeout(timer); } }  function rankDataDrivenCandidates(s, consensus) { const isHeavy = Boolean(consensus?.heavyHome); const list = [ { pick: 'MS 1', score: isHeavy ? -999 : (s.p1 + (consensus?.pick === 'MS 1' ? 12 : 0)) }, { pick: 'MS 2', score: s.p2 + (consensus?.pick === 'MS 2' ? 12 : 0) }, { pick: 'MS X', score: s.pX + (consensus?.pick === 'MS X' ? 12 : 0) }, { pick: '2.5 ÜST', score: s.pO25 + (isHeavy ? 18 : 0) + (consensus?.pick === '2.5 ÜST' ? 10 : 0) }, { pick: '2.5 ALT', score: s.pU25 + (consensus?.pick === '2.5 ALT' ? 10 : 0) }, { pick: 'KG Var', score: s.pBtts }, { pick: 'KG Yok', score: s.pNoBtts + (isHeavy ? 8 : 0) } ]; if (s.hasRealStats) { list.push( { pick: 'Korner 9.5 ÜST', score: clamp(50 + (s.estCorners - 9.5) * 8 + (isHeavy ? 12 : 0), 35, 88) }, { pick: 'Korner 9.5 ALT', score: clamp(50 + (9.5 - s.estCorners) * 8, 35, 82) }, { pick: 'Kart 4.5 ÜST', score: clamp(50 + (s.estCards - 4.5) * 10, 35, 82) }, { pick: 'Kart 4.5 ALT', score: clamp(50 + (4.5 - s.estCards) * 10 + (isHeavy ? 8 : 0), 35, 84) }, { pick: 'Ofsayt 3.5 ÜST', score: clamp(50 + (s.estOffsides - 3.5) * 11 + (isHeavy ? 10 : 0), 35, 86) }, { pick: 'Ofsayt 3.5 ALT', score: clamp(50 + (3.5 - s.estOffsides) * 11, 35, 82) } ); } return list.filter((x) => x.score > -500).sort((a, b) => b.score - a.score); }  function buildFallbackEditorialNote(fix, pick, s, hS, aS, consensus) { const h = fix.teams.home.name, a = fix.teams.away.name; const hAvg = hS.gf.toFixed(1), aAvg = aS.gf.toFixed(1); const hGa = hS.ga.toFixed(1), aGa = aS.ga.toFixed(1); const hForm = hS.formStr ? ` (${hS.formStr})` : '';
+  const aForm = aS.formStr ? ` (${aS.formStr})` : '';  if (consensus?.heavyHome) { return `${h} tarafının galibiyeti piyasa tarafından zaten fiyatlanmış durumda; bu nedenle doğrudan taraf yerine ${pick} çizgisi daha anlamlı. İç sahada maç başı ${hAvg} gol üreten ${h} karşısında ${a} savunması ${aGa} gol yeme ortalamasıyla baskıyı eritmekte zorlanabilir.`;
   }
   if (pick.includes('Korner')) {
-    return `İki takımın son maçlarındaki kanat trafiği ve duran top üretimi korner çizgisini belirleyecek; maç ortalaması ${s.estCorners} bandında seyrediyor.`;
-  }
-  if (pick.includes('Kart')) {
-    return `Orta saha sertliği ve ikili mücadele temposu hakem kararlarını öne çıkarıyor; son haftalardaki kart ortalaması ${s.estCards} seviyesinde.`;
-  }
-  if (pick.includes('Ofsayt')) {
-    return `Savunma çizgisinin yerleşimi ve arkaya koşu denemeleri ofsayt sayısını belirleyecek; son karşılaşmalar ${s.estOffsides} bandına işaret ediyor.`;
-  }
-  if (pick === '2.5 ALT') {
-    return `${h} ve ${a} cephesinde temkinli başlangıç ve savunma disiplini öne çıkıyor; kilidin geç açılması düşük skorlu bir senaryo doğurabilir.`;
-  }
-  if (pick === 'KG Yok') {
-    return `İki takımın hücum-savunma dengesinde bir tarafın skor üretmekte zorlanması bekleniyor; tek taraflı senaryo ağır basıyor.`;
-  }
-  return `${h} ile ${a} arasındaki eşleşmede form grafiği ve maç temposu belirleyici olacak; hücum kalitesi yüksek görünen taraf avantajlı.`;
-}
-
-async function analyzeWithConsensusAndGemini(fix, s, hS, aS, consensus, pickCounts) {
-  const key = String(GEMINI_API_KEY || '').trim();
-  if (!key) return null;
-
-  const ranked = rankDataDrivenCandidates(s, consensus);
-  const allowedForMatch = s.hasRealStats
-    ? VALID_PICKS
-    : VALID_PICKS.filter((p) => !p.includes('Korner') && !p.includes('Kart') && !p.includes('Ofsayt'));
-
-  const prompt = [
-    'Sen deneyimli bir futbol köşe yazarısın. ASLA "xG", "Poisson", "model", "algoritma", "olasılık" veya "konsensüs" kelimelerini kullanma.',
-    'Takım formunu, iç saha/deplasman baskısını, piyasa favoriliğini ve son maçlardaki korner/kart/ofsayt temposunu anlatan doğal, akıcı ve en az 2-3 cümlelik (180-320 karakter) Türkçe analiz yaz.',
-    `Maç: ${fix.teams.home.name} vs ${fix.teams.away.name} (${fix.league.country}: ${fix.league.name})`,
-    `Form yüzdesi: ${fix.teams.home.name} %${Math.round(hS.form * 100)}, ${fix.teams.away.name} %${Math.round(aS.form * 100)}`,
-    `Son maç ortalamaları (gerçek=${s.hasRealStats}): korner ${s.estCorners}, kart ${s.estCards}, ofsayt ${s.estOffsides}`,
-    `Piyasa notu: ${consensus?.heavyHome ? `${fix.teams.home.name} ezici favori (oran açılmamış/çok düşük)` : (consensus?.pick || 'dengeli')}`,
-    `Öne çıkan aday: ${ranked[0].pick}`,
-    `Kullanılabilir seçimler: ${allowedForMatch.join(', ')}`,
-    'Sadece JSON döndür: {"normal":"...","score_home":0,"score_away":0,"confidence":70,"note":"..."}'
-  ].join('\n');
-
-  const body = {
-    contents: [{ parts: [{ text: prompt }] }],
-    generationConfig: { responseMimeType: 'application/json', temperature: 0.72, maxOutputTokens: 450 }
-  };
-
-  for (const model of await discoverGeminiModels(key)) {
-    try {
-      const res = await callGeminiModel(model, body, key);
-      if (!res.ok) continue;
-      const parsed = JSON.parse((await res.json())?.candidates?.[0]?.content?.parts?.[0]?.text || '{}');
-      if (!parsed?.normal) continue;
-
-      let pick = consensus?.heavyHome ? 'MS 1' : normalizePick(parsed.normal);
-      if (!allowedForMatch.includes(pick)) pick = ranked[0].pick;
-      if (!consensus?.heavyHome && (pickCounts.get(pick) || 0) >= 2) {
-        const alt = ranked.find((r) => allowedForMatch.includes(r.pick) && (pickCounts.get(r.pick) || 0) < 2 && r.score >= ranked[0].score - 12);
-        if (alt) pick = alt.pick;
-      }
-
-      const aligned = alignScoreToPick(pick, parsed.score_home, parsed.score_away, s.scoreGrid, s.lH, s.lA, s.prof.pace, Boolean(consensus?.heavyHome));
-      const confBase = consensus?.heavyHome ? Math.max(Number(parsed.confidence ?? 80), 80) : Number(parsed.confidence ?? 68);
-      return {
-        auto_normal: pick,
-        auto_score_home: aligned.h,
-        auto_score_away: aligned.a,
-        auto_confidence: clamp(confBase, 56, 92),
-        auto_note: cleanEditorialNote(parsed.note, buildFallbackEditorialNote(fix, pick, s, consensus))
-      };
-    } catch { /* sıradaki model */ }
-  }
-  return null;
-}
-
-async function buildPick(fix, cache, oddsCache, pickCounts) {
-  const hub = await fetchStatsHub(fix);
-  if (hub) return hub;
-
-  const season = fix.league.season || new Date().getUTCFullYear();
-  const prof = LEAGUE_PROFILE[Number(fix.league.id)] || { pace: 1.02, corners: 9.8, cards: 4.5, offsides: 3.5 };
-  const [hS, aS, hRec, aRec, apiPred] = await Promise.all([
-    getRates(fix.teams.home.id, fix.league.id, season, true, cache),
-    getRates(fix.teams.away.id, fix.league.id, season, false, cache),
-    fetchTeamRecentMetrics(fix.teams.home.id, fix.league.id, prof, cache),
-    fetchTeamRecentMetrics(fix.teams.away.id, fix.league.id, prof, cache),
-    fetchApiConsensus(fix.fixture.id)
-  ]);
-
-  if (!oddsCache.has(fix.league.id)) oddsCache.set(fix.league.id, await fetchOddsConsensusMap(fix.league.id));
-  const oddsConsensus = findOddsForMatch(fix, oddsCache.get(fix.league.id));
-  const consensus = {
-    api_predictions: apiPred,
-    odds_market: oddsConsensus,
-    heavyHome: Boolean(oddsConsensus?.heavyHome),
-    pick: oddsConsensus?.pick || apiPred?.pick || null
-  };
-
-  const s = computePoissonSummary(hS, aS, hRec, aRec, fix.league.id);
-  const ai = await analyzeWithConsensusAndGemini(fix, s, hS, aS, consensus, pickCounts);
-
-  if (ai) {
-    pickCounts.set(ai.auto_normal, (pickCounts.get(ai.auto_normal) || 0) + 1);
-    console.log(`[AI+ED] ${fix.teams.home.name} - ${fix.teams.away.name} => ${ai.auto_normal} (${ai.auto_score_home}-${ai.auto_score_away})`);
-    return ai;
-  }
-
-  const ranked = rankDataDrivenCandidates(s, consensus);
-  const pick = consensus.heavyHome ? 'MS 1' : ranked[0].pick;
-  pickCounts.set(pick, (pickCounts.get(pick) || 0) + 1);
-  const aligned = alignScoreToPick(pick, s.scoreGrid[0]?.h, s.scoreGrid[0]?.a, s.scoreGrid, s.lH, s.lA, s.prof.pace, consensus.heavyHome);
-  return {
-    auto_normal: pick,
-    auto_score_home: aligned.h,
-    auto_score_away: aligned.a,
-    auto_confidence: clamp(consensus.heavyHome ? 84 : Math.round(ranked[0].score), 56, 90),
-    auto_note: buildFallbackEditorialNote(fix, pick, s, consensus)
-  };
-}
-
-async function run() {
-  const now = Date.now(), nowIso = new Date(now).toISOString();
-  const res = await fetch(`https://v3.football.api-sports.io/fixtures?date=${todayTR()}&timezone=Europe/Istanbul`, {
-    headers: { 'x-apisports-key': API_FOOTBALL_KEY }
-  });
-  if (!res.ok) throw new Error(`API-Football HTTP ${res.status}`);
-  const all = (await res.json()).response || [];
-  const fixtures = all.filter((f) => ALLOWED_LEAGUES.has(Number(f.league?.id)));
-  const cache = new Map(), oddsCache = new Map(), pickCounts = new Map(), delIds = [];
-
-  for (const fix of fixtures) {
-    const extId = String(fix.fixture.id);
-    const shortStatus = fix.fixture.status?.short || 'NS';
-    const done = DONE_STATUSES.has(shortStatus);
-    const hG = fix.goals.home, aG = fix.goals.away;
-    const score = hG != null && aG != null ? `${hG} - ${aG}` : null;
-    const league = fix.league.country ? `${fix.league.country}: ${fix.league.name}` : fix.league.name;
-
-    const { data: ex } = await sb.from('matches').select('id,is_manual,status,manual_normal,auto_normal,won_expires_at').eq('external_id', extId).maybeSingle();
-    const pick = ex?.is_manual ? null : await buildPick(fix, cache, oddsCache, pickCounts);
-    const activePick = ex?.is_manual && ex?.manual_normal ? ex.manual_normal : (pick?.auto_normal || ex?.auto_normal || 'KG Var');
-
-    let status = ex?.status || 'pending';
-    let wonExp = ex?.won_expires_at || null;
-    if (done) {
-      const won = isWon(activePick, hG, aG);
-      status = won ? 'won' : 'lost';
-      if (won && !wonExp) wonExp = new Date(now + ONE_DAY_MS).toISOString();
-      await sb.from('settlement_ledger').upsert({
-        external_id: extId, league, home_team: fix.teams.home.name, away_team: fix.teams.away.name,
-        pick: activePick, source: ex?.is_manual ? 'editor' : 'model', actual_score: score,
-        status, settled_at: nowIso, match_time: fix.fixture.date
-      }, { onConflict: 'external_id' });
-    }
-
-    const { data: up, error } = await sb.from('matches').upsert({
-      external_id: extId, league, league_id: fix.league.id,
-      home_team: fix.teams.home.name, away_team: fix.teams.away.name,
-      home_code: fix.teams.home.name.slice(0, 3).toUpperCase(), away_code: fix.teams.away.name.slice(0, 3).toUpperCase(),
-      home_logo: fix.teams.home.logo || null, away_logo: fix.teams.away.logo || null,
-      match_time: fix.fixture.date, match_status: shortStatus, prediction_locked: LOCK_STATUSES.has(shortStatus),
-      actual_score: score, status, won_expires_at: wonExp, ...(pick || {})
-    }, { onConflict: 'external_id' }).select('id,status').single();
-
-    if (!error && done && up.status === 'lost') delIds.push(up.id);
-  }
-
-  const { data: exp } = await sb.from('matches').select('id').eq('status', 'won').not('won_expires_at', 'is', null).lte('won_expires_at', nowIso);
-  for (const r of exp || []) delIds.push(r.id);
-  const uniq = [...new Set(delIds)];
-  if (uniq.length) {
-    await sb.from('comments').delete().in('match_id', uniq);
-    await sb.from('matches').delete().in('id', uniq);
-  }
-  console.log(`Tamam: ${all.length} -> ${fixtures.length} mac, silinen: ${uniq.length}`);
-}
-
-run().catch((e) => { console.error(e); process.exit(1); });
+    return `${h}${hForm} ve ${a}${
