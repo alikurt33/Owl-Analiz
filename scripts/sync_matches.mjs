@@ -40,6 +40,46 @@ function isWon(pick, h, a) {
   return false;
 }
 
+function normalizePick(raw) {
+  const u = String(raw || '').toUpperCase();
+  if (u.includes('2.5')) return '2.5 ÜST';
+  if (u.includes('1.5')) return '1.5 ÜST';
+  if (u.includes('KG') || u.includes('BTTS')) return 'KG Var';
+  if (u.includes('MS 1') || u === '1') return 'MS 1';
+  if (u.includes('MS 2') || u === '2') return 'MS 2';
+  if (u.includes('MS X') || u === 'X') return 'MS X';
+  return 'KG Var';
+}
+
+function scoreMatchesPick(pick, h, a) {
+  const p = normalizePick(pick);
+  const tot = h + a;
+  if (p === 'MS 1') return h > a;
+  if (p === 'MS 2') return a > h;
+  if (p === 'MS X') return h === a;
+  if (p === '2.5 ÜST') return tot >= 3;
+  if (p === '1.5 ÜST') return tot >= 2;
+  if (p === 'KG Var') return h >= 1 && a >= 1;
+  return true;
+}
+
+function alignScoreToPick(pick, h, a, scoreGrid, lH, lA) {
+  const sh = clamp(Number.isFinite(+h) ? Math.round(+h) : 1, 0, 5);
+  const sa = clamp(Number.isFinite(+a) ? Math.round(+a) : 1, 0, 5);
+  if (scoreMatchesPick(pick, sh, sa)) return { h: sh, a: sa };
+
+  const fromGrid = scoreGrid.find((s) => scoreMatchesPick(pick, s.h, s.a));
+  if (fromGrid) return { h: fromGrid.h, a: fromGrid.a };
+
+  const p = normalizePick(pick);
+  if (p === 'MS 1') return { h: 2, a: 0 };
+  if (p === 'MS 2') return { h: 0, a: 2 };
+  if (p === 'MS X') return { h: 1, a: 1 };
+  if (p === '2.5 ÜST') return lH >= lA ? { h: 2, a: 1 } : { h: 1, a: 2 };
+  if (p === '1.5 ÜST') return lH >= lA ? { h: 2, a: 0 } : { h: 0, a: 2 };
+  return { h: 1, a: 1 };
+}
+
 async function fetchStatsHub(fix) {
   if (!STATSHUB_ENDPOINT) return null;
   try {
@@ -54,9 +94,9 @@ async function fetchStatsHub(fix) {
     const d = await res.json();
     if (!d?.normal) return null;
     return {
-      auto_normal: String(d.normal),
-      auto_score_home: Number.isFinite(+d.score_home) ? +d.score_home : 1,
-      auto_score_away: Number.isFinite(+d.score_away) ? +d.score_away : 1,
+      auto_normal: normalizePick(d.normal),
+      auto_score_home: clamp(+d.score_home || 1, 0, 5),
+      auto_score_away: clamp(+d.score_away || 1, 0, 5),
       auto_confidence: clamp(+d.confidence || 65, 55, 88),
       auto_note: String(d.note || `StatsHub: ${fix.teams.home.name} - ${fix.teams.away.name}`).slice(0, 200)
     };
@@ -92,7 +132,8 @@ async function getRates(teamId, leagueId, season, isHome, cache) {
 function computePoissonSummary(hS, aS) {
   const lH = clamp((hS.gf * 0.58 + aS.ga * 0.42) * (1.05 + (hS.form - 0.5) * 0.18), 0.4, 3.3);
   const lA = clamp((aS.gf * 0.58 + hS.ga * 0.42) * (0.95 + (aS.form - 0.5) * 0.18), 0.3, 3.0);
-  let p1 = 0, pX = 0, p2 = 0, pO25 = 0, pBtts = 0, best = { h: 1, a: 1, p: -1 };
+  let p1 = 0, pX = 0, p2 = 0, pO25 = 0, pBtts = 0;
+  const scoreGrid = [];
   for (let h = 0; h <= 5; h++) {
     const ph = poisson(h, lH);
     for (let a = 0; a <= 5; a++) {
@@ -100,11 +141,12 @@ function computePoissonSummary(hS, aS) {
       if (h > a) p1 += p; else if (h === a) pX += p; else p2 += p;
       if (h + a >= 3) pO25 += p;
       if (h >= 1 && a >= 1) pBtts += p;
-      if (p > best.p) best = { h, a, p };
+      scoreGrid.push({ h, a, p });
     }
   }
+  scoreGrid.sort((x, y) => y.p - x.p);
   return {
-    lH, lA, best,
+    lH, lA, scoreGrid,
     p1: Math.round(p1 * 100),
     pX: Math.round(pX * 100),
     p2: Math.round(p2 * 100),
@@ -116,12 +158,11 @@ function computePoissonSummary(hS, aS) {
 async function analyzeWithGemini(fix, s, hS, aS) {
   if (!GEMINI_API_KEY) return null;
   const prompt = [
-    'Sen Owl Analiz futbol analistisin. Verilen maçı kendi içinde analiz et ve tek bir net tahmin + skor + güven + kısa Türkçe yorum üret.',
+    'Sen Owl Analiz futbol analistisin. Maçı analiz et; tahmin, skor, güven ve kısa Türkçe yorum üret.',
     `Maç: ${fix.teams.home.name} vs ${fix.teams.away.name} (${fix.league.country}: ${fix.league.name})`,
-    `İç saha/deplasman xG: ${s.lH.toFixed(2)} - ${s.lA.toFixed(2)}`,
-    `Son 5 maç form: ${Math.round(hS.form * 100)}% - ${Math.round(aS.form * 100)}%`,
-    `Poisson olasılıkları: MS 1 %${s.p1}, MS X %${s.pX}, MS 2 %${s.p2}, 2.5 ÜST %${s.pO25}, KG Var %${s.pBtts}`,
-    'Kurallar: Sadece geçerli JSON döndür. "normal" şu değerlerden biri olsun: "MS 1", "MS 2", "MS X", "2.5 ÜST", "1.5 ÜST", "KG Var". "note" en fazla 150 karakter, klişesiz ve maçın dinamiğine özel Türkçe yorum olsun.',
+    `xG: ${s.lH.toFixed(2)} - ${s.lA.toFixed(2)} | Form: ${Math.round(hS.form * 100)}% - ${Math.round(aS.form * 100)}%`,
+    `Olasılıklar: MS 1 %${s.p1}, MS X %${s.pX}, MS 2 %${s.p2}, 2.5 ÜST %${s.pO25}, KG Var %${s.pBtts}`,
+    'Kurallar: Sadece JSON döndür. "normal" şu değerlerden biri olsun: "MS 1", "MS 2", "MS X", "2.5 ÜST", "1.5 ÜST", "KG Var". Skor tahminiyle çelişmesin (örn. MS 1 ise ev sahibi önde olsun). "note" max 140 karakter.',
     '{"normal":"...","score_home":0,"score_away":0,"confidence":68,"note":"..."}'
   ].join('\n');
 
@@ -135,7 +176,7 @@ async function analyzeWithGemini(fix, s, hS, aS) {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: { responseMimeType: 'application/json', temperature: 0.7 }
+            generationConfig: { responseMimeType: 'application/json', temperature: 0.6 }
           })
         }
       );
@@ -145,10 +186,13 @@ async function analyzeWithGemini(fix, s, hS, aS) {
       if (!raw) continue;
       const parsed = JSON.parse(raw);
       if (!parsed?.normal) continue;
+
+      const pick = normalizePick(parsed.normal);
+      const aligned = alignScoreToPick(pick, parsed.score_home, parsed.score_away, s.scoreGrid, s.lH, s.lA);
       return {
-        auto_normal: String(parsed.normal).trim().slice(0, 24),
-        auto_score_home: clamp(Number(parsed.score_home ?? s.best.h), 0, 5),
-        auto_score_away: clamp(Number(parsed.score_away ?? s.best.a), 0, 5),
+        auto_normal: pick,
+        auto_score_home: aligned.h,
+        auto_score_away: aligned.a,
         auto_confidence: clamp(Number(parsed.confidence ?? 66), 55, 88),
         auto_note: String(parsed.note || '').trim().slice(0, 180)
       };
@@ -175,12 +219,13 @@ async function buildPick(fix, cache) {
     return ai;
   }
 
-  const fallbackPick = s.pO25 >= 58 ? '2.5 ÜST' : s.p1 >= s.p2 && s.p1 >= 44 ? 'MS 1' : s.p2 >= 44 ? 'MS 2' : 'KG Var';
-  console.log(`[FALLBACK] ${fix.teams.home.name} - ${fix.teams.away.name} => ${fallbackPick}`);
+  const pick = s.pO25 >= 60 ? '2.5 ÜST' : s.p1 >= s.p2 && s.p1 >= 44 ? 'MS 1' : s.p2 >= 44 ? 'MS 2' : 'KG Var';
+  const aligned = alignScoreToPick(pick, s.scoreGrid[0]?.h, s.scoreGrid[0]?.a, s.scoreGrid, s.lH, s.lA);
+  console.log(`[FALLBACK] ${fix.teams.home.name} - ${fix.teams.away.name} => ${pick} (${aligned.h}-${aligned.a})`);
   return {
-    auto_normal: fallbackPick,
-    auto_score_home: s.best.h,
-    auto_score_away: s.best.a,
+    auto_normal: pick,
+    auto_score_home: aligned.h,
+    auto_score_away: aligned.a,
     auto_confidence: clamp(Math.max(s.p1, s.p2, s.pO25, s.pBtts, 58), 55, 84),
     auto_note: `xG ${s.lH.toFixed(2)}-${s.lA.toFixed(2)} | Form ${Math.round(hS.form * 100)}%-${Math.round(aS.form * 100)}%`
   };
