@@ -452,11 +452,31 @@
       if (window.lucide) lucide.createIcons();
     }
 
-    function renderMatches() {
+   function renderMatches() {
       const grid = document.getElementById('matches-grid');
       const empty = document.getElementById('matches-empty');
       if (!grid || !empty) return;
       const q = state.search.trim().toLowerCase();
+
+      const crest = (logo, code, name, toneClass) => {
+        const safeCode = esc(code || 'TM');
+        const safeName = esc(name || '');
+        const safeLogo = esc(logo || '');
+        const fallback = `<span class="w-10 h-10 rounded-2xl bg-zinc-800 border border-zinc-700 flex items-center justify-center font-black text-xs ${toneClass}">${safeCode}</span>`;
+        if (!safeLogo) return fallback;
+        return `
+          <span class="relative w-10 h-10 flex items-center justify-center">
+            <img
+              src="${safeLogo}"
+              alt="${safeName}"
+              loading="lazy"
+              onerror="this.style.display='none';this.nextElementSibling.style.display='flex'"
+              class="w-10 h-10 rounded-2xl object-contain bg-zinc-900 border border-zinc-700 p-1"
+            />
+            <span style="display:none" class="w-10 h-10 rounded-2xl bg-zinc-800 border border-zinc-700 items-center justify-center font-black text-xs ${toneClass}">${safeCode}</span>
+          </span>
+        `;
+      };
 
       const list = state.matches
         .filter(m => {
@@ -503,7 +523,7 @@
 
             <div class="grid grid-cols-7 items-center gap-2 text-center">
               <div class="col-span-3 flex flex-col items-center gap-1">
-                <span class="w-10 h-10 rounded-2xl bg-zinc-800 border border-zinc-700 flex items-center justify-center font-black text-xs text-amber-300">${esc(m.home_code || m.home_team?.slice(0, 3).toUpperCase() || 'EV')}</span>
+                ${crest(m.home_logo, m.home_code || m.home_team?.slice(0, 3).toUpperCase() || 'EV', m.home_team, 'text-amber-300')}
                 <span class="text-sm font-extrabold text-white leading-tight">${esc(m.home_team)}</span>
               </div>
               <div class="col-span-1 flex flex-col items-center">
@@ -511,7 +531,7 @@
                 ${m.actual_score ? `<span class="mt-1 px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 text-[11px] font-extrabold">${esc(m.actual_score)}</span>` : ''}
               </div>
               <div class="col-span-3 flex flex-col items-center gap-1">
-                <span class="w-10 h-10 rounded-2xl bg-zinc-800 border border-zinc-700 flex items-center justify-center font-black text-xs text-orange-300">${esc(m.away_code || m.away_team?.slice(0, 3).toUpperCase() || 'DEP')}</span>
+                ${crest(m.away_logo, m.away_code || m.away_team?.slice(0, 3).toUpperCase() || 'DEP', m.away_team, 'text-orange-300')}
                 <span class="text-sm font-extrabold text-white leading-tight">${esc(m.away_team)}</span>
               </div>
             </div>
@@ -568,6 +588,7 @@
         `;
       }).join('');
     }
+
 
     function renderTracker() {
       const tbody = document.getElementById('tracker-tbody');
