@@ -436,6 +436,7 @@ async function buildPick(fix, cache, oddsCache) {
   ]);
 
   if (!hS || !aS) {
+    console.log(`SKIP_STATS: ${fix.fixture.id} ${fix.teams.home.name} vs ${fix.teams.away.name}`);
     return {
       auto_normal: null,
       auto_score_home: null,
@@ -468,6 +469,7 @@ async function buildPick(fix, cache, oddsCache) {
     .sort((a, b) => b.ev - a.ev);
 
   if (!candidates.length) {
+    console.log(`NO_ODD_BAND: ${fix.fixture.id} markets=${Object.keys(mergedMarkets).length}`);
     return {
       auto_normal: null,
       auto_score_home: grid[0].h,
@@ -482,6 +484,7 @@ async function buildPick(fix, cache, oddsCache) {
     ? { corners: +(hRec.corners + aRec.corners).toFixed(1), cards: +(hRec.cards + aRec.cards).toFixed(1), offsides: +(hRec.offsides + aRec.offsides).toFixed(1) }
     : null;
 
+  console.log(`PICK: ${fix.fixture.id} -> ${best.pick} (${best.odd})`);
   return {
     auto_normal: best.pick,
     auto_score_home: grid[0].h,
@@ -500,6 +503,7 @@ async function run() {
   const all = (await res.json()).response || [];
   const fixtures = all.filter((f) => ALLOWED_LEAGUES.has(Number(f.league?.id)));
   const cache = new Map(), oddsCache = new Map(), delIds = [];
+  let saved = 0;
 
   for (const fix of fixtures) {
     const extId = String(fix.fixture.id);
@@ -538,7 +542,12 @@ async function run() {
 
     const { data: up, error } = await sb.from('matches').upsert(upsertPayload, { onConflict: 'external_id' }).select('id,status').single();
 
-    if (!error && done && up.status === 'lost') delIds.push(up.id);
+    if (error) {
+      console.error('UPSERT_ERR:', extId, error.message, error.details || '');
+      continue;
+    }
+    saved++;
+    if (done && up.status === 'lost') delIds.push(up.id);
   }
 
   const { data: exp } = await sb.from('matches').select('id').eq('status', 'won').not('won_expires_at', 'is', null).lte('won_expires_at', nowIso);
@@ -548,7 +557,7 @@ async function run() {
     await sb.from('comments').delete().in('match_id', uniq);
     await sb.from('matches').delete().in('id', uniq);
   }
-  console.log(`Tamam: ${all.length} -> ${fixtures.length} mac, silinen: ${uniq.length}`);
+  console.log(`Tamam: ${all.length} -> ${fixtures.length} mac (kaydedilen: ${saved}), silinen: ${uniq.length}`);
 }
 
 run().catch((e) => { console.error(e); process.exit(1); });
