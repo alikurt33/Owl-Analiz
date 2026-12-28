@@ -2,8 +2,8 @@ name: Sync Owl Analiz Matches
 
 on:
   schedule:
-    - cron: '0 5 * * *'
-    - cron: '*/20 12-23 * * *'
+    - cron: '0 6 * * *'
+    - cron: '0 15,20 * * *'
   workflow_dispatch:
 
 jobs:
@@ -14,8 +14,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npm init -y && npm install @supabase/supabase-js
-      - env:
+      - name: Install dependencies
+        run: npm init -y && npm install @supabase/supabase-js
+      - name: Run sync
+        env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
@@ -23,4 +25,5 @@ jobs:
           STATSHUB_TOKEN: ${{ secrets.STATSHUB_TOKEN }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
+          ODDSPAPI_API_KEY: ${{ secrets.ODDSPAPI_API_KEY }}
         run: node scripts/sync_matches.mjs
