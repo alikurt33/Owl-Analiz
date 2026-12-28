@@ -1,0 +1,22 @@
+name: Sync Owl Analiz Matches
+
+on:
+  schedule:
+    - cron: '0 5 * * *'        # 08:00 TR günlük bülten
+    - cron: '*/20 12-23 * * *'  # Canlı/kilit, skor ve 24s won temizliği
+  workflow_dispatch:
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: npm init -y && npm install @supabase/supabase-js
+      - env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
+        run: node scripts/sync_matches.mjs
