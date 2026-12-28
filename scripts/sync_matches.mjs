@@ -156,7 +156,10 @@ function computePoissonSummary(hS, aS) {
 }
 
 async function analyzeWithGemini(fix, s, hS, aS) {
-  if (!GEMINI_API_KEY) return null;
+  if (!GEMINI_API_KEY) {
+    console.warn('[GEMINI_ERR] GEMINI_API_KEY tanimli degil');
+    return null;
+  }
   const prompt = [
     'Sen Owl Analiz futbol analistisin. Maçı analiz et; tahmin, skor, güven ve kısa Türkçe yorum üret.',
     `Maç: ${fix.teams.home.name} vs ${fix.teams.away.name} (${fix.league.country}: ${fix.league.name})`,
@@ -180,23 +183,38 @@ async function analyzeWithGemini(fix, s, hS, aS) {
           })
         }
       );
-      if (!res.ok) continue;
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        console.warn(`[GEMINI_ERR] ${model} HTTP ${res.status}: ${errText.slice(0, 140)}`);
+        continue;
+      }
       const data = await res.json();
       const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (!raw) continue;
+      if (!raw) {
+        console.warn(`[GEMINI_ERR] ${model} bos yanit`);
+        continue;
+      }
       const parsed = JSON.parse(raw);
-      if (!parsed?.normal) continue;
+      if (!parsed?.normal) {
+        console.warn(`[GEMINI_ERR] ${model} normal eksik: ${raw.slice(0, 120)}`);
+        continue;
+      }
 
       const pick = normalizePick(parsed.normal);
       const aligned = alignScoreToPick(pick, parsed.score_home, parsed.score_away, s.scoreGrid, s.lH, s.lA);
+      const note = String(parsed.note || '').trim().slice(0, 180) ||
+        `xG ${s.lH.toFixed(2)}-${s.lA.toFixed(2)} | Form ${Math.round(hS.form * 100)}%-${Math.round(aS.form * 100)}%`;
+
       return {
         auto_normal: pick,
         auto_score_home: aligned.h,
         auto_score_away: aligned.a,
         auto_confidence: clamp(Number(parsed.confidence ?? 66), 55, 88),
-        auto_note: String(parsed.note || '').trim().slice(0, 180)
+        auto_note: note
       };
-    } catch { /* sonraki modele geç */ }
+    } catch (err) {
+      console.warn(`[GEMINI_ERR] ${model}: ${err?.message || err}`);
+    }
   }
   return null;
 }
