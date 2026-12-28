@@ -6,7 +6,8 @@ const {
   API_FOOTBALL_KEY,
   STATSHUB_ENDPOINT,
   STATSHUB_TOKEN,
-  GEMINI_API_KEY
+  GEMINI_API_KEY,
+  ODDS_API_KEY
 } = process.env;
 
 if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !API_FOOTBALL_KEY) {
@@ -103,6 +104,94 @@ async function fetchStatsHub(fix) {
   } catch { return null; }
 }
 
+async function fetchApiConsensus(fixtureId) {
+  try {
+    const res = await fetch(`https://v3.football.api-sports.io/predictions?fixture=${fixtureId}`, {
+      headers: { 'x-apisports-key': API_FOOTBALL_KEY }
+    });
+    if (!res.ok) return null;
+    const p = (await res.json())?.response?.[0]?.predictions;
+    if (!p) return null;
+    const winner = p.winner?.name || '';
+    const pct = p.percent || {};
+    const underOver = String(p.under_over || '');
+    const pick = underOver.includes('+2.5')
+      ? '2.5 ÜST'
+      : winner === 'Draw'
+        ? 'MS X'
+        : winner
+          ? (Number(pct.home?.replace('%', '') || 0) >= Number(pct.away?.replace('%', '') || 0) ? 'MS 1' : 'MS 2')
+          : null;
+    const scoreRaw = String(p.goals?.home || '').replace('-', '') || null;
+    return {
+      source: 'api-predictions',
+      pick,
+      pctHome: pct.home || '-',
+      pctDraw: pct.draw || '-',
+      pctAway: pct.away || '-',
+      underOver: underOver || '-',
+      advice: String(p.advice || '').slice(0, 110),
+      scoreHint: scoreRaw
+    };
+  } catch { return null; }
+}
+
+function matchTeamName(a, b) {
+  const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const na = norm(a), nb = norm(b);
+  return Boolean(na && nb && (na.includes(nb) || nb.includes(na)));
+}
+
+async function fetchOddsConsensusMap(leagueId) {
+  const map = new Map();
+  if (!ODDS_API_KEY) return map;
+  const sportByLeague = {
+    203: 'soccer_turkey_super_league',
+    39: 'soccer_epl',
+    88: 'soccer_netherlands_eredivisie',
+    144: 'soccer_belgium_first_div',
+    61: 'soccer_france_ligue_one',
+    94: 'soccer_portugal_primeira_liga',
+    135: 'soccer_italy_serie_a',
+    78: 'soccer_germany_bundesliga',
+    140: 'soccer_spain_la_liga',
+    71: 'soccer_brazil_campeonato',
+    40: 'soccer_efl_champ',
+    307: 'soccer_saudi_arabia_pro_league'
+  };
+  const sport = sportByLeague[Number(leagueId)];
+  if (!sport) return map;
+
+  try {
+    const url = `https://api.the-odds-api.com/v4/sports/${sport}/odds?apiKey=${ODDS_API_KEY}&regions=eu&markets=h2h,totals`;
+    const res = await fetch(url);
+    if (!res.ok) return map;
+    const events = await res.json();
+    for (const ev of events || []) {
+      const h2h = ev.bookmakers?.[0]?.markets?.find((m) => m.key === 'h2h')?.outcomes || [];
+      const totals = ev.bookmakers?.[0]?.markets?.find((m) => m.key === 'totals')?.outcomes || [];
+      const homeOdd = h2h.find((o) => o.name === ev.home_team)?.price;
+      const drawOdd = h2h.find((o) => o.name === 'Draw')?.price;
+      const awayOdd = h2h.find((o) => o.name === ev.away_team)?.price;
+      const over25 = totals.find((o) => o.name === 'Over' && Number(o.point) === 2.5)?.price;
+
+      let marketPick = null;
+      if (over25 && over25 <= 1.78) marketPick = '2.5 ÜST';
+      else if (homeOdd && awayOdd) {
+        if (homeOdd < awayOdd && homeOdd <= 1.85) marketPick = 'MS 1';
+        else if (awayOdd < homeOdd && awayOdd <= 1.95) marketPick = 'MS 2';
+        else if (drawOdd && drawOdd <= 3.25) marketPick = 'MS X';
+      }
+      map.set(`${ev.home_team}__${ev.away_team}`, {
+        source: 'odds-api',
+        pick: marketPick,
+        odds: { homeOdd, drawOdd, awayOdd, over25 }
+      });
+    }
+  } catch { /* sessiz geç */ }
+  return map;
+}
+
 async function getRates(teamId, leagueId, season, isHome, cache) {
   const key = `${teamId}:${leagueId}:${season}:${isHome ? 'H' : 'A'}`;
   if (cache.has(key)) return cache.get(key);
@@ -155,17 +244,27 @@ function computePoissonSummary(hS, aS) {
   };
 }
 
-async function analyzeWithGemini(fix, s, hS, aS) {
+function findOddsForMatch(fix, oddsMap) {
+  for (const [k, v] of oddsMap.entries()) {
+    const [oh, oa] = k.split('__');
+    if (matchTeamName(fix.teams.home.name, oh) && matchTeamName(fix.teams.away.name, oa)) return v;
+  }
+  return null;
+}
+
+async function analyzeWithConsensusAndGemini(fix, s, hS, aS, consensus) {
   if (!GEMINI_API_KEY) {
     console.warn('[GEMINI_ERR] GEMINI_API_KEY tanimli degil');
     return null;
   }
+
   const prompt = [
-    'Sen Owl Analiz futbol analistisin. Maçı analiz et; tahmin, skor, güven ve kısa Türkçe yorum üret.',
+    'Sen Owl Analiz analistisin. Model xG/form verisini piyasa/konsensüs eğilimiyle karşılaştır; tek net tahmin, skor, güven ve kısa Türkçe yorum üret.',
     `Maç: ${fix.teams.home.name} vs ${fix.teams.away.name} (${fix.league.country}: ${fix.league.name})`,
-    `xG: ${s.lH.toFixed(2)} - ${s.lA.toFixed(2)} | Form: ${Math.round(hS.form * 100)}% - ${Math.round(aS.form * 100)}%`,
-    `Olasılıklar: MS 1 %${s.p1}, MS X %${s.pX}, MS 2 %${s.p2}, 2.5 ÜST %${s.pO25}, KG Var %${s.pBtts}`,
-    'Kurallar: Sadece JSON döndür. "normal" şu değerlerden biri olsun: "MS 1", "MS 2", "MS X", "2.5 ÜST", "1.5 ÜST", "KG Var". Skor tahminiyle çelişmesin (örn. MS 1 ise ev sahibi önde olsun). "note" max 140 karakter.',
+    `Model xG: ${s.lH.toFixed(2)} - ${s.lA.toFixed(2)} | Form: ${Math.round(hS.form * 100)}% - ${Math.round(aS.form * 100)}%`,
+    `Poisson: MS 1 %${s.p1}, MS X %${s.pX}, MS 2 %${s.p2}, 2.5 ÜST %${s.pO25}, KG Var %${s.pBtts}`,
+    `Konsensüs: ${JSON.stringify(consensus)}`,
+    'Kurallar: Sadece JSON döndür. "normal" şu değerlerden biri olsun: "MS 1", "MS 2", "MS X", "2.5 ÜST", "1.5 ÜST", "KG Var". Skor tahminiyle çelişmesin. "note" max 145 karakter; konsensüs ile modelin uyumunu veya ayrışmasını net yaz.',
     '{"normal":"...","score_home":0,"score_away":0,"confidence":68,"note":"..."}'
   ].join('\n');
 
@@ -179,7 +278,7 @@ async function analyzeWithGemini(fix, s, hS, aS) {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: { responseMimeType: 'application/json', temperature: 0.6 }
+            generationConfig: { responseMimeType: 'application/json', temperature: 0.55 }
           })
         }
       );
@@ -190,27 +289,21 @@ async function analyzeWithGemini(fix, s, hS, aS) {
       }
       const data = await res.json();
       const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (!raw) {
-        console.warn(`[GEMINI_ERR] ${model} bos yanit`);
-        continue;
-      }
+      if (!raw) continue;
       const parsed = JSON.parse(raw);
-      if (!parsed?.normal) {
-        console.warn(`[GEMINI_ERR] ${model} normal eksik: ${raw.slice(0, 120)}`);
-        continue;
-      }
+      if (!parsed?.normal) continue;
 
       const pick = normalizePick(parsed.normal);
       const aligned = alignScoreToPick(pick, parsed.score_home, parsed.score_away, s.scoreGrid, s.lH, s.lA);
-      const note = String(parsed.note || '').trim().slice(0, 180) ||
-        `xG ${s.lH.toFixed(2)}-${s.lA.toFixed(2)} | Form ${Math.round(hS.form * 100)}%-${Math.round(aS.form * 100)}%`;
+      const cPick = consensus?.pick ? normalizePick(consensus.pick) : null;
+      const syncTag = cPick ? (cPick === pick ? 'Konsensüs uyumlu' : `Konsensüs ${cPick} diyor, fark var`) : 'Piyasa verisi sınırlı';
 
       return {
         auto_normal: pick,
         auto_score_home: aligned.h,
         auto_score_away: aligned.a,
         auto_confidence: clamp(Number(parsed.confidence ?? 66), 55, 88),
-        auto_note: note
+        auto_note: String(parsed.note || `${syncTag} | xG ${s.lH.toFixed(2)}-${s.lA.toFixed(2)}`).trim().slice(0, 180)
       };
     } catch (err) {
       console.warn(`[GEMINI_ERR] ${model}: ${err?.message || err}`);
@@ -219,33 +312,45 @@ async function analyzeWithGemini(fix, s, hS, aS) {
   return null;
 }
 
-async function buildPick(fix, cache) {
+async function buildPick(fix, cache, oddsCache) {
   const hub = await fetchStatsHub(fix);
   if (hub) return hub;
 
   const season = fix.league.season || new Date().getUTCFullYear();
-  const [hS, aS] = await Promise.all([
+  const [hS, aS, apiPred] = await Promise.all([
     getRates(fix.teams.home.id, fix.league.id, season, true, cache),
-    getRates(fix.teams.away.id, fix.league.id, season, false, cache)
+    getRates(fix.teams.away.id, fix.league.id, season, false, cache),
+    fetchApiConsensus(fix.fixture.id)
   ]);
 
+  if (!oddsCache.has(fix.league.id)) {
+    oddsCache.set(fix.league.id, await fetchOddsConsensusMap(fix.league.id));
+  }
+  const oddsConsensus = findOddsForMatch(fix, oddsCache.get(fix.league.id));
+  const consensus = {
+    api_predictions: apiPred,
+    odds_market: oddsConsensus,
+    pick: oddsConsensus?.pick || apiPred?.pick || null
+  };
+
   const s = computePoissonSummary(hS, aS);
-  const ai = await analyzeWithGemini(fix, s, hS, aS);
+  const ai = await analyzeWithConsensusAndGemini(fix, s, hS, aS, consensus);
 
   if (ai) {
-    console.log(`[AI] ${fix.teams.home.name} - ${fix.teams.away.name} => ${ai.auto_normal} (${ai.auto_score_home}-${ai.auto_score_away})`);
+    console.log(`[AI+CONS] ${fix.teams.home.name} - ${fix.teams.away.name} => ${ai.auto_normal} (${ai.auto_score_home}-${ai.auto_score_away})`);
     return ai;
   }
 
-  const pick = s.pO25 >= 60 ? '2.5 ÜST' : s.p1 >= s.p2 && s.p1 >= 44 ? 'MS 1' : s.p2 >= 44 ? 'MS 2' : 'KG Var';
+  const pick = normalizePick(consensus.pick || (s.pO25 >= 60 ? '2.5 ÜST' : s.p1 >= s.p2 && s.p1 >= 44 ? 'MS 1' : s.p2 >= 44 ? 'MS 2' : 'KG Var'));
   const aligned = alignScoreToPick(pick, s.scoreGrid[0]?.h, s.scoreGrid[0]?.a, s.scoreGrid, s.lH, s.lA);
+  const cNote = consensus.pick ? `Konsensüs: ${consensus.pick}` : `xG ${s.lH.toFixed(2)}-${s.lA.toFixed(2)}`;
   console.log(`[FALLBACK] ${fix.teams.home.name} - ${fix.teams.away.name} => ${pick} (${aligned.h}-${aligned.a})`);
   return {
     auto_normal: pick,
     auto_score_home: aligned.h,
     auto_score_away: aligned.a,
     auto_confidence: clamp(Math.max(s.p1, s.p2, s.pO25, s.pBtts, 58), 55, 84),
-    auto_note: `xG ${s.lH.toFixed(2)}-${s.lA.toFixed(2)} | Form ${Math.round(hS.form * 100)}%-${Math.round(aS.form * 100)}%`
+    auto_note: `${cNote} | Form ${Math.round(hS.form * 100)}%-${Math.round(aS.form * 100)}%`
   };
 }
 
@@ -257,7 +362,7 @@ async function run() {
   if (!res.ok) throw new Error(`API-Football HTTP ${res.status}`);
   const all = (await res.json()).response || [];
   const fixtures = all.filter((f) => ALLOWED_LEAGUES.has(Number(f.league?.id)));
-  const cache = new Map(), delIds = [];
+  const cache = new Map(), oddsCache = new Map(), delIds = [];
 
   for (const fix of fixtures) {
     const extId = String(fix.fixture.id);
@@ -268,7 +373,7 @@ async function run() {
     const league = fix.league.country ? `${fix.league.country}: ${fix.league.name}` : fix.league.name;
 
     const { data: ex } = await sb.from('matches').select('id,is_manual,status,manual_normal,auto_normal,won_expires_at').eq('external_id', extId).maybeSingle();
-    const pick = ex?.is_manual ? null : await buildPick(fix, cache);
+    const pick = ex?.is_manual ? null : await buildPick(fix, cache, oddsCache);
     const activePick = ex?.is_manual && ex?.manual_normal ? ex.manual_normal : (pick?.auto_normal || ex?.auto_normal || 'KG Var');
 
     let status = ex?.status || 'pending';
