@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Owl Analiz (@OwlAnaliz) — Maç Analizleri & Skor Tahminleri</title>
+  <link rel="icon" href="https://raw.githubusercontent.com/alikurt33/Owl-Analiz/main/assets/avatar.jpg" />
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
@@ -92,4 +93,211 @@
     <div class="relative max-w-7xl mx-auto px-4 sm:px-6 py-7 sm:py-9 flex flex-col lg:flex-row lg:items-end justify-between gap-6">
       <div class="max-w-2xl">
         <div class="flex flex-wrap items-center gap-2 mb-3">
-          <span id="mode-badge" class="inline-flex items-center gap-1.5 px-2.5 py-
+          <span id="mode-badge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/40 text-amber-300 text-[11px] font-bold uppercase tracking-wider">
+            <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+            <span id="mode-badge-text">Günün Bülteni</span>
+          </span>
+          <span class="px-2.5 py-1 rounded-full bg-zinc-900/80 border border-zinc-700 text-zinc-300 text-[11px] font-semibold">Teşvik içermez • +18</span>
+        </div>
+        <h1 class="text-2xl sm:text-4xl font-black tracking-tight text-white leading-tight">
+          Gece Gibi <span class="text-transparent bg-clip-text bg-gradient-to-r from-amber-400 to-orange-500">Keskin Analizler</span>
+        </h1>
+        <p class="mt-2 text-sm sm:text-base text-zinc-300 leading-relaxed">
+          Form grafikleri, şut-isabet temposu ve kart ortalamalarına dayalı günlük maç yorumları, skor beklentileri ve şeffaf sonuç kaydı.
+        </p>
+      </div>
+
+      <div class="grid grid-cols-3 gap-2.5 shrink-0">
+        <div class="bg-zinc-900/85 border border-zinc-800 rounded-2xl px-3.5 py-3 min-w-[104px]">
+          <p class="text-[11px] text-zinc-400 font-medium">Bültendeki Maç</p>
+          <p class="text-xl font-black text-white mt-0.5" id="stat-total">0</p>
+        </div>
+        <div class="bg-zinc-900/85 border border-zinc-800 rounded-2xl px-3.5 py-3 min-w-[104px]">
+          <p class="text-[11px] text-zinc-400 font-medium">Öne Çıkan</p>
+          <p class="text-xl font-black text-amber-400 mt-0.5" id="stat-manual">0</p>
+        </div>
+        <div class="bg-zinc-900/85 border border-zinc-800 rounded-2xl px-3.5 py-3 min-w-[104px]">
+          <p class="text-[11px] text-zinc-400 font-medium">İsabet Oranı</p>
+          <p class="text-xl font-black text-emerald-400 mt-0.5" id="stat-rate">—</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8">
+    <section id="view-matches" class="space-y-5">
+      <div class="bg-zinc-900/80 border border-zinc-800 rounded-2xl p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          <button type="button" data-filter="all" class="flt-btn shrink-0 px-3 py-1.5 rounded-xl text-xs font-bold border transition">Tüm Maçlar</button>
+          <button type="button" data-filter="manual" class="flt-btn shrink-0 px-3 py-1.5 rounded-xl text-xs font-bold border transition">Editör Seçimi</button>
+          <button type="button" data-filter="won" class="flt-btn shrink-0 px-3 py-1.5 rounded-xl text-xs font-bold border transition">Tuttu</button>
+        </div>
+        <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+          <input type="text" id="search-input" placeholder="Takım veya lig ara..." class="px-3 py-1.5 text-sm rounded-xl bg-zinc-950 border border-zinc-800 text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-amber-500/60 sm:w-52" />
+          <button type="button" id="btn-copy-daily-x" class="px-3 py-1.5 rounded-xl text-xs font-bold bg-zinc-800 hover:bg-zinc-700 text-amber-400 border border-zinc-700 transition flex items-center justify-center gap-1.5">
+            <i data-lucide="share-2" class="w-3.5 h-3.5"></i><span>Günün X Özeti</span>
+          </button>
+        </div>
+      </div>
+
+      <div id="matches-grid" class="grid grid-cols-1 lg:grid-cols-2 gap-5"></div>
+      <div id="matches-empty" class="hidden bg-zinc-900/60 border border-zinc-800 rounded-2xl p-10 text-center text-sm text-zinc-400">
+        Bu filtrede maç bulunamadı.
+      </div>
+    </section>
+
+    <section id="view-tracker" class="hidden space-y-6">
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div class="bg-zinc-900/80 border border-zinc-800 rounded-2xl p-5">
+          <h3 class="text-sm font-extrabold text-white mb-1">Sonuç Dağılımı</h3>
+          <p class="text-xs text-zinc-400 mb-4">Kapanan analizlerin şeffaf özeti</p>
+          <div class="relative h-60"><canvas id="results-chart"></canvas></div>
+        </div>
+        <div class="lg:col-span-2 bg-zinc-900/80 border border-zinc-800 rounded-2xl p-5 overflow-hidden">
+          <h2 class="text-lg font-extrabold text-white mb-4">Performans Defteri</h2>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-xs sm:text-sm">
+              <thead>
+                <tr class="border-b border-zinc-800 text-[11px] font-bold uppercase text-zinc-500">
+                  <th class="py-2.5 px-2">Maç</th>
+                  <th class="py-2.5 px-2">Kaynak</th>
+                  <th class="py-2.5 px-2">Tahmin</th>
+                  <th class="py-2.5 px-2">Skor</th>
+                  <th class="py-2.5 px-2 text-center">Sonuç</th>
+                  <th class="py-2.5 px-2 text-right">Saat</th>
+                </tr>
+              </thead>
+              <tbody id="tracker-tbody" class="divide-y divide-zinc-800/70"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="view-comments" class="hidden space-y-3">
+      <div class="bg-zinc-900/80 border border-zinc-800 rounded-2xl px-4 py-3.5">
+        <h2 class="text-lg font-extrabold text-white">Topluluk Yorum Akışı</h2>
+        <p class="text-xs text-zinc-400">Takipçilerin maçlar hakkındaki son değerlendirmeleri</p>
+      </div>
+      <div id="all-comments-list" class="space-y-3"></div>
+    </section>
+  </main>
+
+  <footer class="bg-zinc-950 border-t border-zinc-800/80 mt-8">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-5 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-zinc-500">
+      <p><strong class="text-zinc-200">Owl Analiz</strong> (@OwlAnaliz) • Gece gibi keskin analizler.</p>
+      <p>İstatistiksel değerlendirme amaçlıdır; yatırım/bahis tavsiyesi değildir. +18</p>
+    </div>
+  </footer>
+
+  <div id="login-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+    <div class="bg-zinc-900 border border-zinc-700 rounded-3xl w-full max-w-sm overflow-hidden shadow-2xl">
+      <div class="px-5 py-4 bg-zinc-950 border-b border-zinc-800 flex items-center justify-between">
+        <h3 class="text-base font-extrabold text-white">Editör Girişi (@OwlAnaliz)</h3>
+        <button type="button" data-close="login-modal" class="w-8 h-8 rounded-full bg-zinc-800 text-zinc-300 flex items-center justify-center"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <form id="login-form" class="p-5 space-y-3.5">
+        <input type="email" id="login-email" required placeholder="E-posta" class="w-full px-3 py-2 text-sm rounded-xl bg-zinc-950 border border-zinc-700 text-white focus:border-amber-500 focus:outline-none" />
+        <input type="password" id="login-password" required placeholder="Şifre" class="w-full px-3 py-2 text-sm rounded-xl bg-zinc-950 border border-zinc-700 text-white focus:border-amber-500 focus:outline-none" />
+        <button type="submit" class="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-extrabold text-sm transition">Giriş Yap</button>
+      </form>
+    </div>
+  </div>
+
+  <div id="edit-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+    <div class="bg-zinc-900 border border-amber-500/40 rounded-3xl w-full max-w-lg overflow-hidden shadow-2xl">
+      <div class="px-5 py-4 bg-zinc-950 border-b border-zinc-800 flex items-center justify-between">
+        <div>
+          <span class="text-[11px] font-bold text-amber-400 uppercase">@OwlAnaliz Düzenleme</span>
+          <h3 id="em-title" class="text-base font-extrabold text-white"></h3>
+        </div>
+        <button type="button" data-close="edit-modal" class="w-8 h-8 rounded-full bg-zinc-800 text-zinc-300 flex items-center justify-center"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <form id="edit-form" class="p-5 space-y-3.5">
+        <input type="hidden" id="em-id" />
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-bold text-zinc-300 mb-1">Tahmin</label>
+            <input type="text" id="em-normal" required class="w-full px-3 py-2 text-sm rounded-xl bg-zinc-950 border border-zinc-700 text-white" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-zinc-300 mb-1">Güven (%)</label>
+            <input type="number" id="em-conf" min="0" max="99" required class="w-full px-3 py-2 text-sm rounded-xl bg-zinc-950 border border-zinc-700 text-white" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-bold text-zinc-300 mb-1">Ev Skor</label>
+            <input type="number" id="em-sh" min="0" max="15" required class="w-full px-3 py-2 text-sm text-center font-bold rounded-xl bg-zinc-950 border border-zinc-700 text-white" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-zinc-300 mb-1">Dep Skor</label>
+            <input type="number" id="em-sa" min="0" max="15" required class="w-full px-3 py-2 text-sm text-center font-bold rounded-xl bg-zinc-950 border border-zinc-700 text-white" />
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-zinc-300 mb-1">Analiz Notu</label>
+          <textarea id="em-note" rows="2" class="w-full px-3 py-2 text-sm rounded-xl bg-zinc-950 border border-zinc-700 text-white"></textarea>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-bold text-zinc-300 mb-1">Durum</label>
+            <select id="em-status" class="w-full px-3 py-2 text-sm rounded-xl bg-zinc-950 border border-zinc-700 text-white">
+              <option value="pending">Bekliyor</option>
+              <option value="won">Tuttu</option>
+              <option value="lost">Yattı</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-zinc-300 mb-1">Gerçek Skor</label>
+            <input type="text" id="em-actual" placeholder="2 - 1" class="w-full px-3 py-2 text-sm rounded-xl bg-zinc-950 border border-zinc-700 text-white" />
+          </div>
+        </div>
+        <div class="flex justify-between items-center pt-2 border-t border-zinc-800">
+          <button type="button" id="btn-revert-auto" class="text-xs font-semibold text-sky-400 hover:underline">Model Tahminine Dön</button>
+          <button type="submit" class="px-5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-extrabold text-xs">Kaydet</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="add-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+    <div class="bg-zinc-900 border border-zinc-700 rounded-3xl w-full max-w-md overflow-hidden shadow-2xl">
+      <div class="px-5 py-4 bg-zinc-950 border-b border-zinc-800 flex items-center justify-between">
+        <h3 class="text-base font-extrabold text-white">Yeni Maç Ekle</h3>
+        <button type="button" data-close="add-modal" class="w-8 h-8 rounded-full bg-zinc-800 text-zinc-300 flex items-center justify-center"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <form id="add-form" class="p-5 space-y-3">
+        <input type="text" id="am-league" required value="Süper Lig" placeholder="Lig" class="w-full px-3 py-2 text-sm rounded-xl bg-zinc-950 border border-zinc-700 text-white" />
+        <div class="grid grid-cols-2 gap-3">
+          <input type="text" id="am-home" required placeholder="Ev Sahibi" class="w-full px-3 py-2 text-sm rounded-xl bg-zinc-950 border border-zinc-700 text-white" />
+          <input type="text" id="am-away" required placeholder="Deplasman" class="w-full px-3 py-2 text-sm rounded-xl bg-zinc-950 border border-zinc-700 text-white" />
+        </div>
+        <button type="submit" class="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-extrabold text-sm">Bültene Ekle</button>
+      </form>
+    </div>
+  </div>
+
+  <div id="comments-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+    <div class="bg-zinc-900 border border-zinc-700 rounded-3xl w-full max-w-lg max-h-[85vh] flex flex-col overflow-hidden shadow-2xl">
+      <div class="px-5 py-4 bg-zinc-950 border-b border-zinc-800 flex items-center justify-between">
+        <h3 id="cm-title" class="text-base font-extrabold text-white"></h3>
+        <button type="button" data-close="comments-modal" class="w-8 h-8 rounded-full bg-zinc-800 text-zinc-300 flex items-center justify-center"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div id="cm-list" class="flex-1 overflow-y-auto p-4 space-y-2.5 bg-zinc-950/50"></div>
+      <form id="cm-form" class="p-4 border-t border-zinc-800 flex gap-2">
+        <input type="text" id="cm-author" maxlength="24" value="Takipçi" class="w-24 px-2.5 py-2 text-xs rounded-xl bg-zinc-950 border border-zinc-700 text-white" />
+        <input type="text" id="cm-body" maxlength="280" required placeholder="Yorumun..." class="flex-1 px-3 py-2 text-sm rounded-xl bg-zinc-950 border border-zinc-700 text-white" />
+        <button type="submit" class="px-4 py-2 rounded-xl bg-amber-500 text-zinc-950 font-bold text-xs">Gönder</button>
+      </form>
+    </div>
+  </div>
+
+  <div id="share-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+    <div class="bg-zinc-900 border border-zinc-700 rounded-3xl w-full max-w-md overflow-hidden shadow-2xl">
+      <div class="px-5 py-4 bg-zinc-950 border-b border-zinc-800 flex items-center justify-between">
+        <h3 class="text-sm font-extrabold text-white">X (@OwlAnaliz) Paylaşım Metni</h3>
+        <button type="button" data-close="share-modal" class="w-8 h-8 rounded-full bg-zinc-800 text-zinc-300 flex items-center justify-center"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <div class="p-5 space-y-3">
+        <textarea id="share-text" rows="7" readonly class="w-full
