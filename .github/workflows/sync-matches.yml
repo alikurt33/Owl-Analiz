@@ -22,4 +22,5 @@ jobs:
           STATSHUB_ENDPOINT: ${{ secrets.STATSHUB_ENDPOINT }}
           STATSHUB_TOKEN: ${{ secrets.STATSHUB_TOKEN }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
         run: node scripts/sync_matches.mjs
