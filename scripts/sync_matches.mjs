@@ -799,3 +799,35 @@ async function run() {
     let wonExp = ex?.won_expires_at || null;
     if (done) {
       const won = isWon(activePick, hG, aG);
+      status = won ? 'won' : 'lost';
+      if (won && !wonExp) wonExp = new Date(now + ONE_DAY_MS).toISOString();
+      await sb.from('settlement_ledger').upsert({
+        external_id: extId, league, home_team: fix.teams.home.name, away_team: fix.teams.away.name,
+        pick: activePick, source: ex?.is_manual ? 'editor' : 'model', actual_score: score,
+        status, settled_at: nowIso, match_time: fix.fixture.date
+      }, { onConflict: 'external_id' });
+    }
+
+    const { data: up, error } = await sb.from('matches').upsert({
+      external_id: extId, league, league_id: fix.league.id,
+      home_team: fix.teams.home.name, away_team: fix.teams.away.name,
+      home_code: fix.teams.home.name.slice(0, 3).toUpperCase(), away_code: fix.teams.away.name.slice(0, 3).toUpperCase(),
+      home_logo: fix.teams.home.logo || null, away_logo: fix.teams.away.logo || null,
+      match_time: fix.fixture.date, match_status: shortStatus, prediction_locked: LOCK_STATUSES.has(shortStatus),
+      actual_score: score, status, won_expires_at: wonExp, ...(pick || {})
+    }, { onConflict: 'external_id' }).select('id,status').single();
+
+    if (!error && done && up.status === 'lost') delIds.push(up.id);
+  }
+
+  const { data: exp } = await sb.from('matches').select('id').eq('status', 'won').not('won_expires_at', 'is', null).lte('won_expires_at', nowIso);
+  for (const r of exp || []) delIds.push(r.id);
+  const uniq = [...new Set(delIds)];
+  if (uniq.length) {
+    await sb.from('comments').delete().in('match_id', uniq);
+    await sb.from('matches').delete().in('id', uniq);
+  }
+  console.log(`Tamam: ${all.length} -> ${fixtures.length} mac, silinen: ${uniq.length}`);
+}
+
+run().catch((e) => { console.error(e); process.exit(1); });
