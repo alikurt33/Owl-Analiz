@@ -219,11 +219,11 @@ async function fetchOddsPapiMarkets(fix) {
     const markets = {};
     const bookmakers = oPayload?.bookmakers || oPayload?.data?.bookmakers || {};
     for (const bm of Object.values(bookmakers)) {
-      for (const [marketId, outcomes] of Object.entries(bm?.markets || {})) {
+      for (const [, outcomes] of Object.entries(bm?.markets || {})) {
         for (const [outcomeId, detail] of Object.entries(outcomes || {})) {
           const price = Number(detail?.price ?? detail);
           if (!Number.isFinite(price)) continue;
-          const mapped = normalizeMarketKey(`${marketId}:${outcomeId}`) || normalizeMarketKey(outcomeId);
+          const mapped = normalizeMarketKey(outcomeId);
           if (mapped && (!markets[mapped] || price > markets[mapped])) markets[mapped] = price;
         }
       }
@@ -509,9 +509,9 @@ async function run() {
     const score = hG != null && aG != null ? `${hG} - ${aG}` : null;
     const league = fix.league.country ? `${fix.league.country}: ${fix.league.name}` : fix.league.name;
 
-    const { data: ex } = await sb.from('matches').select('id,is_manual,status,manual_normal,auto_normal,won_expires_at').eq('external_id', extId).maybeSingle();
+    const { data: ex } = await sb.from('matches').select('id,is_manual,status,manual_normal,won_expires_at').eq('external_id', extId).maybeSingle();
     const pick = ex?.is_manual ? null : await buildPick(fix, cache, oddsCache);
-    const activePick = ex?.is_manual && ex?.manual_normal ? ex.manual_normal : (pick?.auto_normal || ex?.auto_normal || null);
+    const activePick = ex?.is_manual && ex?.manual_normal ? ex.manual_normal : (pick?.auto_normal ?? null);
 
     let status = ex?.status || 'pending';
     let wonExp = ex?.won_expires_at || null;
@@ -526,14 +526,17 @@ async function run() {
       }, { onConflict: 'external_id' });
     }
 
-    const { data: up, error } = await sb.from('matches').upsert({
+    const upsertPayload = {
       external_id: extId, league, league_id: fix.league.id,
       home_team: fix.teams.home.name, away_team: fix.teams.away.name,
       home_code: fix.teams.home.name.slice(0, 3).toUpperCase(), away_code: fix.teams.away.name.slice(0, 3).toUpperCase(),
       home_logo: fix.teams.home.logo || null, away_logo: fix.teams.away.logo || null,
       match_time: fix.fixture.date, match_status: shortStatus, prediction_locked: LOCK_STATUSES.has(shortStatus),
-      actual_score: score, status, won_expires_at: wonExp, ...(pick || {})
-    }, { onConflict: 'external_id' }).select('id,status').single();
+      actual_score: score, status, won_expires_at: wonExp
+    };
+    if (!ex?.is_manual && pick) Object.assign(upsertPayload, pick);
+
+    const { data: up, error } = await sb.from('matches').upsert(upsertPayload, { onConflict: 'external_id' }).select('id,status').single();
 
     if (!error && done && up.status === 'lost') delIds.push(up.id);
   }
